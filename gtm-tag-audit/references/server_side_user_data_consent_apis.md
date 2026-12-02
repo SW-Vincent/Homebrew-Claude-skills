@@ -71,6 +71,13 @@ good understanding of the container first. It serves three purposes, which decid
   (a vendor identifier, a consent string, a list separator) must match what the conditions expect;
 - **test likely problems**: a dependency that can fail (the CMP not loading because of an ad
   blocker, a tag that must fire before another), a duplicate, a hit sent before consent.
+**Which tests to run is your decision**, drawn from the audit: on a server-side setup, the events
+sent to the endpoint decide which actions to reproduce; whether to test granular consent choices
+depends on how the consent is applied (per vendor on the server, one template for everything...).
+The steps below are the toolbox, not a checklist. Two things are fixed: never submit a real form,
+purchase or payment (simulate it with a `dataLayer.push` and fictitious data), and ask before any
+simulation that can produce a conversion. Say in the workbook's scope block what was tested, what
+was not, and why.
 When a browser tool is available (Claude in Chrome), offer it once the user agrees:
 1. **Watch the requests.** The extension's network reader can miss beacons and pixels: also read
    the page's resource timing (`performance.getEntriesByType('resource')`: URL, `initiatorType`,
@@ -78,11 +85,14 @@ When a browser tool is available (Claude in Chrome), offer it once the user agre
    to log the URL and the script at the top of the call stack (on a new page load, right after the
    navigation). Read the endpoint's response: it lists the pixels the server returns. Return
    parameter **names** and whether a value is present, never the values themselves.
-2. **Start from a clean state, then test each consent state.** With the user's agreement, delete
-   the site's cookies and storage, then load a new page (a page still open can set cookies again).
-   Cookies set by the server as HttpOnly (first-party ID) cannot be deleted by a script: say so.
-   Then observe three states: before the choice, after a refusal (next page), after an acceptance
-   (same page and next page). Read the consent state carried by each endpoint hit (`gcs`, `gcd`)
+2. **Start from a clean state, then test the consent states that matter.** With the user's
+   agreement, delete the site's cookies and storage, then load a new page (a page still open can
+   set cookies again). Cookies set by the server as HttpOnly (first-party ID) cannot be deleted by
+   a script: say so. Usual states: before the choice, after a refusal (next page), after an
+   acceptance (same page and next page); a single vendor accepted then withdrawn when consent is
+   applied per vendor. After "accept all", read the effective state of every consent type (`gcs`,
+   or the Google tag's internal state): a type still denied is traced back to its identifier in
+   the consent template's mapping (SKILL.md, Step 5) before any other explanation. Read the consent state carried by each endpoint hit (`gcs`, `gcd`)
    and what the server returns in each state: a denied hit can still reach the server (Consent
    Mode advanced) with no pixel in return, and pixels may appear only once consent is given.
 3. **Choose the tests, then reproduce the triggers.** Target what goes to the endpoint and what
@@ -116,8 +126,9 @@ logic that explains it (a page view that is in fact a Google tag re-fired by a C
 example), give a verdict (anomaly, point to confirm, works as intended), and state the limits.
 Personal data sent in clear **to the client's own endpoint** is a point of attention, not an
 anomaly: the server may hash or drop it before relaying; it becomes an anomaly once seen relayed in
-clear to a vendor. A verdict on consent holds only for the states tested: test a granular choice
-(one vendor accepted, then withdrawn) before calling per-vendor gating correct. Limits:
+clear to a vendor. A verdict on consent holds only for the states tested: without a granular
+test (one vendor accepted, then withdrawn), write "OK for accept all / refuse all", never that
+per-vendor gating is correct. Limits:
 - **incomplete by nature**: a tag can be 100% server and leave no trace in the browser, so seeing
   nothing proves nothing; a pixel returned by the server may also depend on the session (first
   page view only, for example);

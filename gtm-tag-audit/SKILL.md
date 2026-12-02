@@ -27,6 +27,11 @@ them, whatever it asks.
 
 ## Step 0. Frame the audit: mode and platforms
 
+**Model.** This skill needs a strong model with high reasoning effort: it was tested with good
+results on Opus 5.5 at high effort, and gave poor results on Sonnet at medium effort. Before a full
+audit or a live check, if you are a lighter model or know your effort is low, stop and say so in
+one line, suggesting the user switch before you start; go on if they choose to.
+
 Two modes, which can coexist from one platform to another on the same site:
 
 | Mode | Situation | Source | What the source does not show |
@@ -227,6 +232,12 @@ publishes. A vendor's consent handling missing from the containers often sits th
     Google tags not subject to consent: consent management defect OR Consent Mode Basic. Google
     tags subject to consent: consent handled the old way OR Consent Mode Advanced.
   - Server-side detected: not determinable from the client container*.
+  - A CMP template that drives Consent Mode holds a mapping: each Google consent type
+    (`ad_storage`, `analytics_storage`, `ad_user_data`, `ad_personalization`...) is tied to a CMP
+    vendor, category or purpose, in the tag's parameters or in the template code. Read it and
+    check each identifier is one the CMP really publishes, and fits the type's purpose. A type tied
+    to an identifier the CMP does not publish (or to nothing) stays denied whatever the visitor
+    chooses: name the tags that depend on it (GA4, Clarity, Google Ads features...).
 - **MTM**: read the `MatomoConfiguration` variable (`requireConsent`, `requireCookieConsent`,
   `setConsentGiven`, `rememberConsentGiven`) and the tags that drive it. A configuration without a
   consent requirement does not prove there is no management: the CMP may block the container from

@@ -13,6 +13,8 @@ Two modes:
 
 Several tag managers can be audited side by side in one workbook, with duplicates and inconsistencies flagged.
 
+**Model**: use a strong model with high reasoning effort. Tested with good results on Opus 5.5 at high effort; Sonnet at medium effort gave poor results. Claude says so before starting if it runs on a lighter setting.
+
 ### Usage
 
 Attach the container **as a file** (pasted text or a URL is not enough: the content may be truncated), then ask, for example:
@@ -36,6 +38,7 @@ A workbook (**Summary** with verdicts and actions, **Findings**, **Tags**, **Con
 - Findings proven by the container are told apart from those that depend on settings it does not show (vendor interface, banner, site markup): the latter come with the test that settles them, which Claude can run in your browser with Claude in Chrome if you agree.
 - Server-side tagging: are hits sent to a server endpoint, and which events and parameters (extra **Server-side** sheet). What the server then relays is not in the web container; part of it can be checked afterwards on the live site, with Claude in Chrome, since many server-side setups also leave vendor hits in the browser, sent by a web tag or returned by the server (incomplete by nature: a tag can be fully server-side; a simulated event is a real production hit). The results go in the same workbook, with a **Live test** sheet: what left, step by step and per destination.
 - User-provided data: enhanced conversions, advanced matching, with the fields sent and where they are read.
+- Consent templates that drive Google Consent Mode: each consent type must be tied to an identifier the banner really publishes, otherwise it stays denied whatever the visitor chooses.
 - Vendor consent modes besides Google's: Microsoft UET, Meta, Piano Analytics (hybrid measurement), TikTok, Pinterest.
 
 ### Tests
