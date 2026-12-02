@@ -13,8 +13,8 @@ audit: an Excel workbook that says, for each tag, **where the data goes, which d
 which conditions (trigger, blocker, scope) and under which consent**, plus a reading of the
 sensitive points that an account manager or a DPO can read without opening the tool.
 
-It is a static reading: conclusions are ideally checked in the Preview/Debug mode of each tool on
-the live site. Say so in the answer.
+The reading of the containers is the base. A check on the live site can complete it afterwards
+(`references/live_check.md`); say in the answer which one was done.
 
 Write the workbook and the chat answer **in the user's language**. This skill is written in
 English, the deliverable is not. The workbook's fixed labels exist in English and French (`lang` in
@@ -248,8 +248,8 @@ publishes. A vendor's consent handling missing from the containers often sits th
   (on every page load, before any choice, only on a choice), whether each identifier is one the
   CMP really publishes (a typo such as a doubled letter only shows there), what a custom script or
   a derived variable really returns, whether the tags react to a consent change without a reload.
-  The live check then makes the four consent checks listed in
-  `references/server_side_user_data_consent_apis.md` section 2, console errors included.
+  The live check then makes the four consent checks listed in `references/live_check.md`,
+  console errors included.
 - **MTM**: read the `MatomoConfiguration` variable (`requireConsent`, `requireCookieConsent`,
   `setConsentGiven`, `rememberConsentGiven`) and the tags that drive it. A configuration without a
   consent requirement does not prove there is no management: the CMP may block the container from
@@ -324,10 +324,9 @@ after the choice: the page view is then sent, but check what remains of the refe
   If yes, **map what is sent to it**: one row per hit in the `Server-side` sheet (event, parameters
   and what each reads, user-provided data), a key figure and a finding. What the server then relays,
   and under which consent, is not visible from the web container: write it, with the asterisk, and
-  say what would settle it. Part of it can be observed later on the live site, since many setups
-  also leave vendor hits in the browser (web tag, or pixels the server returns): offer that check,
-  with its limits, and warn that a simulated event is a real production hit (reference below). If no, write "no server endpoint declared in the container*". Method and
-  signatures: `references/server_side_user_data_consent_apis.md` section 2. Distinguish a server
+  say what would settle it; part of it can be observed on the live site (`references/live_check.md`).
+  If no, write "no server endpoint declared in the container*". Signatures and mapping:
+  `references/server_side_user_data_consent_apis.md` section 2. Distinguish a server
   container from a self-hosted analytics server (Matomo, Piwik PRO...): two different things.
 - **User-provided data** (Google enhanced conversions, Meta advanced matching, UET enhanced
   conversions...): for each tag concerned, which fields, read from where (dataLayer, DOM field,
@@ -355,7 +354,7 @@ after the choice: the page view is then sent, but check what remains of the refe
   placeholder ID that no property collects. The lost measurement comes second.
   `ANOMALY` when the container alone shows the event can fire first, point to confirm otherwise;
   method and test in `references/server_side_user_data_consent_apis.md` section 2.
-- **Anomaly or point to confirm.** Write `ANOMALY` only when the container alone proves the defect,
+- **Anomaly or point to confirm.** Write `ANOMALY` (verdict "to fix") only when the container alone proves the defect,
   whatever the site does: a `Checks` line, a blocker covering its own trigger, conditions that
   contradict each other. A condition on a variable that reads the page (JavaScript, DOM element,
   cookie) depends on the site, so its result is never proven by the container, even when the code
@@ -363,11 +362,8 @@ after the choice: the page view is then sent, but check what remains of the refe
   (that page, settings in the vendor's interface such as conversion counting or Google tag
   settings, the CMP's behaviour; a variable reading an unusual attribute may be specific to the
   client's environment), write "to confirm"
-  with the test that settles it, and ask the user, who often knows. If a browser tool is available
-  (Claude in Chrome), offer to run the test yourself, once the user agrees: in GTM Preview (Tag
-  Assistant) if they can open it, otherwise on the live site, reading the network requests (vendor
-  hits, the `gcs` parameter of Google requests), with the site's cache and cookies cleared first so
-  that a stored consent or a cached container does not skew the result.
+  with the test that settles it, and ask the user, who often knows. If a browser tool is available,
+  offer the live check (`references/live_check.md`) once the user agrees.
 - **Across platforms** (the value of a multi-tool audit): the same pixel or the same `matomoUrl` +
   `idSite` loaded by two tools (double counting), consent honoured in one tool and not in the other
   for the same vendor, several tools sending the same event.
@@ -386,8 +382,12 @@ the audit: plain words, no bare cross-reference ("finding 5" alone), no unexplai
 1. **Summary**: opens with the frame of the audit (`scope_limits` key: what was read in full,
    what could not be read, what was tested and what was not; also shown at the top of the Findings
    sheet: limits are framing, not findings), then "In short: verdicts and actions" (`summary_findings` key: one row per
-   finding, verdict on one scale: to fix, to watch, to confirm, to exclude (test hits), OK, rows
-   ordered that way, the action, and `ref`, the number of the finding it summarises: the Detail
+   finding, verdict on the workbook's single scale, rows ordered that way: **to fix** (a defect
+   the container or a test proves; `ANOMALY` in a tag's Notes), **to watch** (a point of attention,
+   such as personal data sent to the client's own endpoint), **to confirm** (depends on what was
+   not seen, with the test that settles it), **to exclude** (test hits), **OK** (for what the
+   container cannot settle, only after an observation). Findings, Notes and the live check use the
+   same words. Then the action, and `ref`, the number of the finding it summarises: the Detail
    cell then shows that finding's title with a link to it). A reader who opens only this sheet
    knows what works, what does not and what to do. Then the "Scope of the analysis and source
    limits" table (one row per container: platform, identifier, version, source, date, limits), key
@@ -410,16 +410,15 @@ Consent values ending with `*` (Consent sheet columns, key figures) automaticall
 asterisk legend in the workbook (Consent sheet, and Summary when a Summary value uses it). A custom text is possible with the
 `consent_asterisk_note` key of the spec.
 
-**A live check goes in the same workbook**, never in a separate answer: one `sources` row for the
-test (date, browser, consent states tested, what was not tested), a **Live test** sheet (`live_test`
+**A live check goes in the same workbook**, never in a separate answer: what was tested, what was
+not and why go in `scope_limits`; a **Live test** sheet (`live_test`
 key: one row per step and consent state, one column per destination, saying what left and from
 where: browser tag, pixel returned by the server, nothing; `column_groups` separates what the
 server triggers, seen only through browser clues, from what browser tags send, read in full in the
 container), what was observed in the Server-side and
-Consent rows (marked "observed"), and findings. Each observation is tied to the
-tag or logic that causes it and gets a verdict: anomaly, point to confirm, or works as intended.
-One finding states the limits (what could not be seen or tested). List the test hits sent to
-production with their time, so the user can exclude them.
+Consent rows (marked "observed"), and findings. Each observation is tied to the tag or logic that
+causes it and gets a verdict on the same scale. List the test hits sent to production with their
+time, so the user can exclude them.
 
 If several containers of the same platform are audited, suffix the `Platform` value (`GTM #2`) and
 add one source row per container.
@@ -448,6 +447,7 @@ choice in the banner). It is what a client reads before opening the file.
 - `references/tag_commander.md`: Tag Commander, client code, scope and polarities, limits.
 - `references/server_side_user_data_consent_apis.md`: server-side tagging and how to map it,
   user-provided data, consent modes of Microsoft, Meta, Piano, TikTok, Pinterest.
+- `references/live_check.md`: verification on the live site, after the audit.
 - `references/example_spec.json`: example spec (3 platforms, sources of different kinds).
 - `references/examples/`: anonymised example containers, one file per format.
 - `scripts/extract_container.py`: format detection and resolved extraction.
