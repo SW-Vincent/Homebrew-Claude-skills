@@ -23,7 +23,7 @@ To find the file: open the browser DevTools Network tab, reload the page and fil
 
 ### Output
 
-A three-sheet workbook (**Summary**, **Tags**, **Consent & Findings**) and a short summary in the chat. Both follow the language of your conversation.
+A workbook (**Summary** with verdicts and actions, **Findings**, **Tags**, **Consent**) and a short summary in the chat. Both follow the language of your conversation.
 
 ⚠️ This is a static reading: confirm findings in each tool's Preview/Debug mode on the live site. Consent is often handled by the cookie banner rather than the tag manager, hence the asterisks in the workbook.
 
@@ -34,7 +34,7 @@ A three-sheet workbook (**Summary**, **Tags**, **Consent & Findings**) and a sho
 - GTM Google tag settings and destination tags (October 2026 onwards): Consent Mode default, data transmission controls, events collected automatically, user-provided data, cross-domain, conversions defined in Google Ads (client code only).
 - Conditions that can never match as intended, such as a custom event `.*` with the "Use regex matching" box unchecked (GTM).
 - Findings proven by the container are told apart from those that depend on settings it does not show (vendor interface, banner, site markup): the latter come with the test that settles them, which Claude can run in your browser with Claude in Chrome if you agree.
-- Server-side tagging: are hits sent to a server endpoint, and which events and parameters (extra **Server-side** sheet). What the server then relays is not visible from the web container.
+- Server-side tagging: are hits sent to a server endpoint, and which events and parameters (extra **Server-side** sheet). What the server then relays is not in the web container; part of it can be checked afterwards on the live site, with Claude in Chrome, since many server-side setups also leave vendor hits in the browser, sent by a web tag or returned by the server (incomplete by nature: a tag can be fully server-side; a simulated event is a real production hit). The results go in the same workbook, with a **Live test** sheet: what left, step by step and per destination.
 - User-provided data: enhanced conversions, advanced matching, with the fields sent and where they are read.
 - Vendor consent modes besides Google's: Microsoft UET, Meta, Piano Analytics (hybrid measurement), TikTok, Pinterest.
 

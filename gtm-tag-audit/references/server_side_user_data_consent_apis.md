@@ -55,9 +55,98 @@ script's `server_side` entry and complete it:
 **What the web container cannot show** (write it, with the asterisk): which vendors the server
 forwards to, with which transformations, and whether it honours consent. A hit that reaches the
 server can be relayed to an advertising vendor whatever the browser-side blocking suggests. To
-settle it: export or preview of the server container, or the vendor-side reception. Also outside
-the container: a custom domain used to **load** `gtm.js` itself (visible in the page, not in the
-file) and server-to-server sends made by the site's back end.
+settle it: export or preview of the server container, or the vendor-side reception.
+
+**A partial answer in real conditions.** Many server-side setups also leave vendor hits in the
+browser, in two ways: a web-container tag sends the vendor's hit itself, often with an event ID the
+vendor uses to deduplicate it with the server event (Meta `eid`); or the **server answers the
+endpoint request with pixels for the browser to send** (`send_pixel` / `fetch` instructions,
+executed by the Google tag library): Google Ads remarketing and conversions, Meta `PageView`,
+Pinterest `PageVisit`, with no vendor library loaded and no matching tag in the web container.
+**Verification on the live site** comes after the container audit, never instead of it: it needs a
+good understanding of the container first. It serves three purposes, which decide what to test:
+- **fill the blind spots** of the static reading: what server-side tags do in the browser, for a
+  complete map of what leaves; consent handling coded in the page rather than in the containers;
+- **validate what the container implies**: the values and the format the variables really take
+  (a vendor identifier, a consent string, a list separator) must match what the conditions expect;
+- **test likely problems**: a dependency that can fail (the CMP not loading because of an ad
+  blocker, a tag that must fire before another), a duplicate, a hit sent before consent.
+When a browser tool is available (Claude in Chrome), offer it once the user agrees:
+1. **Watch the requests.** The extension's network reader can miss beacons and pixels: also read
+   the page's resource timing (`performance.getEntriesByType('resource')`: URL, `initiatorType`,
+   start time), and, to know who sent a hit, wrap `fetch`, `sendBeacon` and the image `src` setter
+   to log the URL and the script at the top of the call stack (on a new page load, right after the
+   navigation). Read the endpoint's response: it lists the pixels the server returns. Return
+   parameter **names** and whether a value is present, never the values themselves.
+2. **Start from a clean state, then test each consent state.** With the user's agreement, delete
+   the site's cookies and storage, then load a new page (a page still open can set cookies again).
+   Cookies set by the server as HttpOnly (first-party ID) cannot be deleted by a script: say so.
+   Then observe three states: before the choice, after a refusal (next page), after an acceptance
+   (same page and next page). Read the consent state carried by each endpoint hit (`gcs`, `gcd`)
+   and what the server returns in each state: a denied hit can still reach the server (Consent
+   Mode advanced) with no pixel in return, and pixels may appear only once consent is given.
+3. **Choose the tests, then reproduce the triggers.** Target what goes to the endpoint and what
+   depends on consent; on a large container, do not try to test everything. Most triggers can be
+   reproduced for real: a 404 (open a URL that does not exist), a click on a link (Ctrl+click
+   opens it in a new tab, so the hits of the current page stay readable), a scroll, a page view.
+   Only what would create real data (form submission, purchase, payment) is simulated.
+   **Compare the CMP with the container**: list what the CMP publishes (dataLayer events and
+   variables, vendor and purpose identifiers) and check that each consent condition of the
+   container reads an identifier the CMP really publishes, on an event that really occurs; list
+   the vendors offered to the visitor with no tag, page script or observed hit behind them.
+   Services embedded as iframes (YouTube, Vimeo, maps, social posts) are often loaded through a
+   facade, page by page: a declared vendor with no hit is normal there, unless a page with that
+   embed was tested. Report such vendors as "possibly unused", not as a defect.
+   Reproduce a trigger that sends a hit to the endpoint: page view (load a page), click, form.
+   A sensitive action can be simulated with a `dataLayer.push` of the event the trigger expects
+   (`gtm.formSubmit` with the real form element and its ID, `gtm.linkClick` with the URL, and
+   `gtm.triggers: ''` so the compiled listener check passes), without submitting anything. To see
+   whether a form field is sent, fill it with a fictitious value (`test@example.com`).
+4. **Explain what you see from the code and the hits, not by guessing.** Before attributing a
+   duplicate or an unexpected hit, read the custom HTML and the variables involved, and compare the
+   hits' parameters (hit counter `_s`, session-start marker, custom parameters such as a consent
+   list): a hit re-sent by the Google tag after a consent update carries the parameters of the
+   first one, a re-fired tag carries new ones. A server-side destination (GA4 fed by the server,
+   Conversions API) leaves no trace in the browser: say it is not observable, not "unknown".
+5. **Warn before simulating**: a simulated event is a real production hit. The server may turn it
+   into a vendor conversion (Google Ads, Meta lead...) and it lands in the analytics data. Ask
+   first, simulate each event once, and give the user the time of each test so they can exclude it.
+Report it in the audit workbook (SKILL.md, Step 7): tie each observation to the tag or custom
+logic that explains it (a page view that is in fact a Google tag re-fired by a CMP script, for
+example), give a verdict (anomaly, point to confirm, works as intended), and state the limits.
+Personal data sent in clear **to the client's own endpoint** is a point of attention, not an
+anomaly: the server may hash or drop it before relaying; it becomes an anomaly once seen relayed in
+clear to a vendor. A verdict on consent holds only for the states tested: test a granular choice
+(one vendor accepted, then withdrawn) before calling per-vendor gating correct. Limits:
+- **incomplete by nature**: a tag can be 100% server and leave no trace in the browser, so seeing
+  nothing proves nothing; a pixel returned by the server may also depend on the session (first
+  page view only, for example);
+- **events out of reach**: some cannot be reproduced without knowing the site or without a real
+  action (purchase, payment, logged-in area); say which ones were not tested;
+- **do not take a hard-coded hit for a server-side one**: a vendor hit in the browser may come from
+  code in the site, not from the container. Check what sent it before attributing it: the Google
+  tag library or `gtm.js` (from Google or the server domain) for the two server-side routes, a
+  vendor library loaded by a tag, or an inline script / site file for hard-coded code; GTM Preview
+  also shows which tag fired. A placeholder measurement ID (`G-XXXXXX`) sent to the endpoint
+  only says that the browser does not send to GA4 itself: whether the server forwards to a GA4
+  property, and which, is not visible. Check for direct hits to `google-analytics.com` or
+  `analytics.google.com`; without any, write "no direct GA4; GA4 behind the server not
+  determinable*", never "the real ID is set on the server". Also
+  outside the container: a custom domain used to **load** `gtm.js` or the Google tag (visible in
+  the page, not in the file) and server-to-server sends made by the site's back end.
+
+**Event tags that depend on the Google tag.** A GA4 event tag reaches the server only through the
+configuration of a Google tag that has already fired on the page (it inherits its
+`server_container_url`). Check what makes that Google tag fire: if it waits for a CMP event or a
+custom script, an event fired before it, or on a page where it never fires (CMP blocked by an
+ad blocker, for example), goes **client-side** to Google Analytics, unless the event tag sets its
+own server URL. With a placeholder ID the hit is lost; with a real one it bypasses the server.
+Test it: fetch the page's HTML, remove the CMP loader script, write the result into a same-origin
+iframe (`document.open()` / `write()` on a new iframe), then trigger the event inside it and watch
+for a request to `google-analytics.com`. If you cannot test, write it as a point to confirm with
+that test. Likewise, a Google tag used only to carry data to the server
+that fires without consent (Consent Mode advanced) is a transport: judge what the server does with
+denied hits, not the fact that they leave.
 
 **Verdict vocabulary**: "Server-side tagging: YES, endpoint X receives <which hits>*" / "No server
 endpoint declared in the container*" (the page or another tool may still send to one). Add a key

@@ -3,6 +3,34 @@
   "title": "Tag management audit - www.example-shop.com",
   "subtitle": "Fictional example: 3 tools side by side (GTM, Matomo Tag Manager, Tag Commander), sources of different kinds",
   "method_note": "Method: static reading of the containers (tags, triggers, blockers, scopes). GTM read from an interface export, Matomo Tag Manager and Tag Commander read from the client code. To be confirmed in the Preview/Debug mode of each tool on the live site.",
+  "scope_limits": [
+    "Read in full: the GTM interface export, the Matomo Tag Manager and Tag Commander client code (inactive Matomo tags are not visible).",
+    "Not read: the server container behind sgtm.example-shop.com; what it relays is not visible.",
+    "Not tested on the live site: consent states, purchase funnel."
+  ],
+  "summary_findings": [
+    {
+      "finding": "GTM tag 60 (Display network) can never fire: its blocker covers its own trigger.",
+      "verdict": "To fix",
+      "action": "Negate the consent condition of the blocker.",
+      "ref": 1
+    },
+    {
+      "finding": "The Matomo page view is sent twice (two tags on the same trigger).",
+      "verdict": "To fix",
+      "action": "Remove one of the two tags.",
+      "ref": 2
+    },
+    {
+      "finding": "The Meta pixel misses the first consented page view.",
+      "verdict": "To fix",
+      "action": "Add a trigger on the CMP consent event, once per page.",
+      "ref": 3
+    }
+  ],
+  "inactive_unknown": [
+    "MTM"
+  ],
   "sources": [
     {
       "platform": "GTM",
