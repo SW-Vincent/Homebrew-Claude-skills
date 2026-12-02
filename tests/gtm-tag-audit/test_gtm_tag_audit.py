@@ -368,7 +368,7 @@ class Workbook(unittest.TestCase):
 
     def test_example_spec_builds_in_both_languages(self):
         build_audit_xlsx.build_workbook(self.spec, self.out)
-        self.assertEqual(len(openpyxl.load_workbook(self.out).sheetnames), 4)
+        self.assertEqual(len(openpyxl.load_workbook(self.out).sheetnames), 5)
         fr = copy.deepcopy(self.spec)
         fr["lang"] = "fr"
         en, french = build_audit_xlsx.LABELS["en"]["statuses"], build_audit_xlsx.LABELS["fr"]["statuses"]
@@ -384,15 +384,89 @@ class Workbook(unittest.TestCase):
         self.assertEqual(wb["Server-side"]["D4"].value, "purchase")
         del self.spec["server_side"]
         build_audit_xlsx.build_workbook(self.spec, self.out)
-        self.assertEqual(len(openpyxl.load_workbook(self.out).sheetnames), 3)
+        self.assertEqual(len(openpyxl.load_workbook(self.out).sheetnames), 4)
         self.spec["server_side"] = [{"platform": "GTM"}]
+        with self.assertRaises(ValueError):
+            build_audit_xlsx.build_workbook(self.spec, self.out)
+
+    def test_live_test_sheet_one_cell_per_destination(self):
+        self.spec["live_test"] = {"context": "Fresh session", "columns": ["Server", "Meta"],
+                                  "rows": [{"step": "Page view before choice", "consent": "denied",
+                                            "cells": ["page_view", "-"], "notes": "works as intended"}]}
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        wb = openpyxl.load_workbook(self.out)
+        self.assertEqual(wb.sheetnames[-1], "Live test")
+        self.assertEqual(wb["Live test"]["D3"].value, "Meta")
+        self.assertEqual(wb["Live test"]["C4"].value, "page_view")
+        self.spec["live_test"]["rows"][0]["cells"] = ["page_view"]
+        with self.assertRaises(ValueError):
+            build_audit_xlsx.build_workbook(self.spec, self.out)
+
+    def test_summary_opens_with_verdicts(self):
+        self.spec.pop("scope_limits", None)
+        self.spec["summary_findings"] = [{"finding": "Email sent in clear", "verdict": "To fix",
+                                          "action": "Remove the field", "where": "Consent & Findings"}]
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        ws = openpyxl.load_workbook(self.out)["Summary"]
+        self.assertEqual(ws["A6"].value, "Finding")
+        self.assertEqual(ws["B7"].value, "To fix")
+        self.assertEqual(ws["C7"].value, "Remove the field")
+        self.assertEqual(ws["F7"].value, "Consent & Findings")
+        self.spec["summary_findings"] = [{"finding": "No verdict"}]
+        with self.assertRaises(ValueError):
+            build_audit_xlsx.build_workbook(self.spec, self.out)
+
+    def test_summary_detail_names_and_links_the_finding(self):
+        self.spec.pop("scope_limits", None)
+        self.spec["summary_findings"] = [{"finding": "Display tag never fires", "verdict": "To fix",
+                                          "action": "Fix the blocker", "ref": 1}]
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        wb = openpyxl.load_workbook(self.out)
+        self.assertEqual(wb.sheetnames[:2], ["Summary", "Findings"])
+        cell = wb["Summary"]["F7"]
+        self.assertTrue(cell.value.startswith("Findings sheet → " + self.spec["findings"][0]["title"]))
+        self.assertIn("'Findings'!A3", str(cell.hyperlink.target or cell.hyperlink.location))
+        self.assertEqual(wb["Findings"]["A3"].value, self.spec["findings"][0]["title"])
+        self.spec["summary_findings"][0]["ref"] = 99
+        with self.assertRaises(ValueError):
+            build_audit_xlsx.build_workbook(self.spec, self.out)
+
+    def test_scope_limits_on_top_and_links_still_hit_the_finding(self):
+        self.spec["scope_limits"] = ["Read: client code only.", "Not tested: purchases."]
+        self.spec["summary_findings"] = [{"finding": "x", "verdict": "To fix", "action": "y", "ref": 2}]
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        wb = openpyxl.load_workbook(self.out)
+        self.assertEqual(wb["Summary"]["A5"].value, "Scope and limits of the audit")
+        self.assertEqual(wb["Findings"]["A1"].value, "Scope and limits of the audit")
+        target = str(wb["Summary"]["F11"].hyperlink.target or wb["Summary"]["F11"].hyperlink.location)
+        row = int(target.split("!A")[1])
+        self.assertEqual(wb["Findings"].cell(row=row, column=1).value, self.spec["findings"][1]["title"])
+
+    def test_unknown_inactive_is_not_zero_and_categories_count_active_tags(self):
+        self.spec["inactive_unknown"] = ["MTM"]
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        ws = openpyxl.load_workbook(self.out)["Summary"]
+        values = [c.value for row in ws.iter_rows() for c in row]
+        self.assertIn("unknown", values)
+        self.assertTrue(any(isinstance(v, str) and "(excluding MTM: unknown)" in v for v in values))
+        self.assertTrue(any(isinstance(v, str) and v.startswith("Active tags by destination") for v in values))
+
+    def test_live_test_column_groups_must_cover_the_columns(self):
+        self.spec["live_test"] = {"columns": ["Server", "Meta", "LinkedIn"],
+                                  "column_groups": [{"label": "Sent by the server", "span": 2}, {"label": "Browser tags", "span": 1}],
+                                  "rows": [{"step": "Page view", "cells": ["page_view", "PageView", "-"]}]}
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        ws = openpyxl.load_workbook(self.out)["Live test"]
+        self.assertEqual(ws["C2"].value, "Sent by the server")
+        self.assertEqual(ws["C3"].value, "Server")
+        self.spec["live_test"]["column_groups"][1]["span"] = 2
         with self.assertRaises(ValueError):
             build_audit_xlsx.build_workbook(self.spec, self.out)
 
     def test_old_constats_key_still_accepted(self):
         self.spec["constats"] = self.spec.pop("findings")
         build_audit_xlsx.build_workbook(self.spec, self.out)
-        ws = openpyxl.load_workbook(self.out).worksheets[2]
+        ws = openpyxl.load_workbook(self.out)["Findings"]
         self.assertTrue(any("ANOMALY 3" in str(c.value) for row in ws.iter_rows() for c in row))
 
     def test_text_starting_with_equals_stays_text(self):

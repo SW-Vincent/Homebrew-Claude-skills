@@ -167,6 +167,9 @@ client code did not show (paused tags, native consent).
   phone sent in clear to an advertising vendor.
 - **Destination tags** (GTM `dest_aw`, `__dest_aw`...): a Google tag for the product of its
   `destinationId` prefix; with one, a paused or missing Conversion Linker is not a gap.
+- **Custom HTML and custom JavaScript**: read every one in full, "utility" ones included, and
+  describe what it does (what it reads, what it pushes or changes, whom it calls). Never name it
+  from a guess: a helper script can be the consent logic of the whole container.
 - **Technical type**: GTM the function (`awct`, `cvt_...`), MTM the type (`Matomo (event)`,
   `CustomHtml`), Tag Commander the template (`Template 2652`) with its nature if you know it.
 
@@ -202,7 +205,16 @@ The mechanism differs from one tool to another: describe it **per platform**, do
 prove that it does not exist. Any verdict that rests on the absence of a mechanism in the container
 carries an **asterisk (`*`)** and the alert "to confirm with a real test": without a test (network
 requests before and after the choice in the banner), the possible scenarios cannot be told apart.
-Never write "not implemented" on that basis alone.
+Never write "not implemented" on that basis alone. When you can open the site, also read the
+page source (the HTML the server returns, before any script runs). Identify the CMP (its script,
+its global object, its cookie), then ask which elements of the page depend on it, whatever its
+syntax: a script left non-executable until consent with an attribute naming the vendor (Didomi:
+`type="didomi/javascript"` with `data-vendor`), services declared to the CMP in JavaScript with a
+placeholder in the page (tarteaucitron: `tarteaucitron.job.push(...)`), a call to the CMP's API
+that loads a service, a tracker command placed next to the container snippet (`_paq.push`,
+`gtag('consent', ...)`); and which third-party scripts or iframes load with no gating at all
+(maps, videos, chat). Check that each vendor identifier found matches one the CMP really
+publishes. A vendor's consent handling missing from the containers often sits there.
 
 - **GTM**: two cases, detailed in `references/gtm.md` section 7.
   - Consent Mode signals present in the container: verdict Basic, Advanced or Mixed, with proof.
@@ -285,7 +297,9 @@ after the choice: the page view is then sent, but check what remains of the refe
   If yes, **map what is sent to it**: one row per hit in the `Server-side` sheet (event, parameters
   and what each reads, user-provided data), a key figure and a finding. What the server then relays,
   and under which consent, is not visible from the web container: write it, with the asterisk, and
-  say what would settle it. If no, write "no server endpoint declared in the container*". Method and
+  say what would settle it. Part of it can be observed later on the live site, since many setups
+  also leave vendor hits in the browser (web tag, or pixels the server returns): offer that check,
+  with its limits, and warn that a simulated event is a real production hit (reference below). If no, write "no server endpoint declared in the container*". Method and
   signatures: `references/server_side_user_data_consent_apis.md` section 2. Distinguish a server
   container from a self-hosted analytics server (Matomo, Piwik PRO...): two different things.
 - **User-provided data** (Google enhanced conversions, Meta advanced matching, UET enhanced
@@ -321,29 +335,56 @@ Excel by default (tabular inventory), unless asked otherwise. You do not write s
 write the spec (JSON) and run `scripts/build_audit_xlsx.py` (spec schema at the top of the script,
 full example in `references/example_spec.json`). The script checks the spec first and stops with
 the list of problems (status outside the vocabulary, category missing from `categories`...): fix
-the spec, do not bypass the check, it is what keeps the totals consistent. Three sheets, plus a
-fourth, **Server-side**, when hits are sent to a server endpoint (`server_side` key of the spec: one
-row per hit, with its parameters and user-provided data):
+the spec, do not bypass the check, it is what keeps the totals consistent. Four sheets, plus
+**Server-side** when hits are sent to a server endpoint (`server_side` key of the spec: one row per
+hit, with its parameters and user-provided data). Write every cell for a reader who has not followed
+the audit: plain words, no bare cross-reference ("finding 5" alone), no unexplained internal names.
 
-1. **Summary**: "Scope of the analysis and source limits" table (one row per container: platform,
-   identifier, version, source, date, limits), key figures (four automatic ones, then yours),
-   breakdown by platform and by category, all by formula.
-2. **Tags**: fixed columns, in this order (French workbook: same order, French headers, see the
+1. **Summary**: opens with the frame of the audit (`scope_limits` key: what was read in full,
+   what could not be read, what was tested and what was not; also shown at the top of the Findings
+   sheet: limits are framing, not findings), then "In short: verdicts and actions" (`summary_findings` key: one row per
+   finding, verdict on one scale: to fix, to watch, to confirm, to exclude (test hits), OK, rows
+   ordered that way, the action, and `ref`, the number of the finding it summarises: the Detail
+   cell then shows that finding's title with a link to it). A reader who opens only this sheet
+   knows what works, what does not and what to do. Then the "Scope of the analysis and source
+   limits" table (one row per container: platform, identifier, version, source, date, limits), key
+   figures (four automatic ones, then yours), breakdown by platform and active tags by category, all
+   by formula. When a source cannot show inactive tags (MTM or Tag Commander read from client code),
+   list the platform in `inactive_unknown`: its inactive count shows "unknown", never 0.
+2. **Findings**: one finding per block (bold title starting with its number and verdict, then the
+   text: what was seen, why it matters, the action), in the same order as the Summary. A limit of
+   the exercise (what was not read or not tested) is framing: it goes in `scope_limits`, never in
+   a finding or a Summary row.
+3. **Tags**: fixed columns, in this order (French workbook: same order, French headers, see the
    script):
    `Platform | Tag ID | Tag name / Destination | Category | Technical type | Event / Data sent | Trigger | Blocker(s) / Exceptions | Scope (Tag Commander) | Status | Notes`
-3. **Consent & Findings**: one row per consent mechanism and per platform, then one finding per
-   block (bold title, one or two sentences).
+   Active tags first. Triggers and blockers in plain language (Step 4), never the raw condition.
+4. **Consent**: one row per consent mechanism and per platform. Say what reads the consent (the
+   variable and its values) separately from when it is evaluated (the trigger), and word a limit
+   of the exercise as a limit, not as a defect.
 
 Consent values ending with `*` (Consent sheet columns, key figures) automatically display the
-asterisk legend in the workbook (Summary and Consent sheet). A custom text is possible with the
+asterisk legend in the workbook (Consent sheet, and Summary when a Summary value uses it). A custom text is possible with the
 `consent_asterisk_note` key of the spec.
+
+**A live check goes in the same workbook**, never in a separate answer: one `sources` row for the
+test (date, browser, consent states tested, what was not tested), a **Live test** sheet (`live_test`
+key: one row per step and consent state, one column per destination, saying what left and from
+where: browser tag, pixel returned by the server, nothing; `column_groups` separates what the
+server triggers, seen only through browser clues, from what browser tags send, read in full in the
+container), what was observed in the Server-side and
+Consent rows (marked "observed"), and findings. Each observation is tied to the
+tag or logic that causes it and gets a verdict: anomaly, point to confirm, or works as intended.
+One finding states the limits (what could not be seen or tested). List the test hits sent to
+production with their time, so the user can exclude them.
 
 If several containers of the same platform are audited, suffix the `Platform` value (`GTM #2`) and
 add one source row per container.
 
 After generation, recalculate (the formulas have no value until then) with the `recalc.py` script
 of the environment's xlsx skill (on claude.ai: `python /mnt/skills/public/xlsx/scripts/recalc.py
-<file.xlsx>`; elsewhere, read that skill to find it), and get `status: success` and
+<file.xlsx>`, without `-I`: the script imports a module from its own folder; elsewhere, read that
+skill to find it), and get `status: success` and
 `total_errors: 0` before delivering. If no recalculation tool exists in the environment, deliver
 anyway and say that the totals appear when the file is opened in Excel.
 
@@ -367,5 +408,5 @@ choice in the banner). It is what a client reads before opening the file.
 - `references/example_spec.json`: example spec (3 platforms, sources of different kinds).
 - `references/examples/`: anonymised example containers, one file per format.
 - `scripts/extract_container.py`: format detection and resolved extraction.
-- `scripts/build_audit_xlsx.py`: Excel generator (spec check, 3 sheets, formulas, formatting,
+- `scripts/build_audit_xlsx.py`: Excel generator (spec check, 4 to 6 sheets, formulas, formatting,
   `en`/`fr`).

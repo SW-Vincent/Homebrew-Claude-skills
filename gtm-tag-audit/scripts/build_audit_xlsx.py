@@ -29,12 +29,24 @@ Spec schema (full example: references/example_spec.json)
      "source": "Client code" | "Interface export" | "API export",
      "generated": str, "limits": str}
   ],
+  "scope_limits": [str, ...],         # optional: frame of the audit, shown at the top of the Summary
+                                      # and of the Findings sheet: what was read, what was tested,
+                                      # what could not be seen (limits are framing, not findings)
+  "summary_findings": [               # optional: opens the Summary sheet, what a reader needs first
+    {"finding": str, "verdict": str, "action": str, "where": str, "ref": int, "highlight": bool}
+    # "ref": number of the finding (1 = first of "findings") whose detail this row summarises:
+    # the Detail cell then names it and links to it in the Findings sheet; "where" is added after
+    # one row per finding: verdict on one scale (e.g. OK / to watch / to fix / to confirm),
+    # the action and who takes it, the sheet where the detail is
+  ],
   "kpis": [                           # qualitative key figures, added AFTER the 4 automatic ones
     {"label": str, "value": str|int, "formula": str|None}
     # "formula" may use {ID} {PLATFORM} {CATEGORY} {STATUS}: replaced by the ranges of the
     # Tags sheet (e.g. "=COUNTIF({CATEGORY},\"Google Ads\")").
   ],
   "platforms": [str, ...],            # optional: display order (default: order of appearance in tags)
+  "inactive_unknown": [str, ...],     # optional: platforms whose source cannot show inactive tags
+                                      # (e.g. MTM read from client code): shown "unknown", never 0
   "categories": [str, ...],           # categories / destinations, in display order
   "tags": [                           # Tags sheet, one row per tag
     {"platform": str, "id": str, "name": str, "category": str, "technical_type": str,
@@ -53,7 +65,17 @@ Spec schema (full example: references/example_spec.json)
   "server_side": [                    # optional: adds a 4th sheet, one row per hit sent to a server endpoint
     {"platform": str, "endpoint": str, "tag_id": str, "event": str, "parameters": str,
      "user_data": str, "notes": str}
-  ]
+  ],
+  "live_test": {                      # optional: adds a "Live test" sheet (real-conditions check)
+    "context": str,                   # date, browser, starting state, how events were simulated
+    "columns": [str, ...],            # one column per destination (server endpoint, vendors, analytics)
+    "column_groups": [{"label": str, "span": int}, ...],   # optional header above the columns,
+                                      # e.g. "sent by the server" / "sent by tags in the browser"
+    "rows": [                         # one row per step tested
+      {"step": str, "consent": str, "cells": [str, ...], "notes": str}
+    ],                                # "cells": one value per column (what left, from where, or "-")
+    "legend": str                     # optional: how to read the cells
+  }
 }
 
 The spec is checked before anything is written: a status outside the vocabulary, a tag
@@ -69,6 +91,7 @@ import sys
 
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 FONT_NAME = "Arial"
@@ -103,10 +126,16 @@ RANGE = {
 
 LABELS = {
     "en": {
-        "sheet_summary": "Summary", "sheet_consent": "Consent & Findings",
+        "sheet_summary": "Summary", "sheet_consent": "Consent", "sheet_findings": "Findings",
+        "finding_ref": "Findings sheet → %s", "inactive_unknown": "unknown",
+        "inactive_unknown_note": "Unknown: the source does not show this platform's inactive tags (%s).",
+        "kpi_inactive_partial": " (excluding %s: unknown)",
         "default_title": "Tag management audit",
         "default_method": "Method: static reading of the containers (tags, triggers, blockers, scopes). "
                           "To be confirmed in the Preview/Debug mode of each tool on the live site.",
+        "scope_section": "Scope and limits of the audit",
+        "essentials_section": "In short: verdicts and actions",
+        "essentials_headers": ["Finding", "Verdict", "Action", "Detail"],
         "sources_section": "Scope of the analysis and source limits",
         "sources_headers": ["Platform", "Container", "Version", "Source", "Date", "Limits of this source"],
         "kpi_section": "Key figures",
@@ -116,8 +145,8 @@ LABELS = {
         "kpi_platforms": "Number of platforms analysed",
         "by_platform": "Breakdown by platform", "by_platform_headers": ["Platform", "Tags", "Active", "Inactive"],
         "total": "Total",
-        "by_category": "Breakdown of tags by destination / category (all platforms)",
-        "by_category_headers": ["Category / Destination", "Tags"],
+        "by_category": "Active tags by destination / category (all platforms; inactive tags not counted)",
+        "by_category_headers": ["Category / Destination", "Active tags"],
         "tags_headers": ["Platform", "Tag ID", "Tag name / Destination", "Category", "Technical type",
                          "Event / Data sent", "Trigger", "Blocker(s) / Exceptions", "Scope (Tag Commander)",
                          "Status", "Notes"],
@@ -126,6 +155,7 @@ LABELS = {
                             "Initialisation (Default / configuration)", "Update (Update / after choice)"],
         "consent_extra": "Additional settings:",
         "findings_title": "Findings and points of attention (static analysis)",
+        "findings_title_live": "Findings and points of attention (containers and live test)",
         "asterisk": "* Verdict based on the container alone, without a real test. Consent (and Consent Mode) is often "
                     "handled upstream by the cookie banner: confirm with a test (network requests before and after "
                     "the choice in the banner).",
@@ -133,6 +163,9 @@ LABELS = {
         "server_title": "Hits sent to a server-side tagging endpoint (what leaves the browser)",
         "server_headers": ["Platform", "Server endpoint", "Tag ID", "Event / hit", "Parameters sent",
                            "User-provided data", "Notes"],
+        "sheet_live": "Live test",
+        "live_title": "Real-conditions check: what left the browser, step by step and per destination",
+        "live_headers": ["Step tested", "Consent state"], "live_notes": "Notes / verdict",
         "server_note": "What the server then does with these hits (vendors it forwards to, consent rules, enrichment) "
                        "is not visible from the web container: it needs the server container export or its preview.",
         "active_prefix": "Active", "inactive_prefix": "Inactive",
@@ -141,10 +174,16 @@ LABELS = {
         "too_many": "More than %d tags: raise MAX_ROW in the script.",
     },
     "fr": {
-        "sheet_summary": "Synthèse", "sheet_consent": "Consentement & Anomalies",
+        "sheet_summary": "Synthèse", "sheet_consent": "Consentement", "sheet_findings": "Constats",
+        "finding_ref": "Onglet Constats → %s", "inactive_unknown": "inconnu",
+        "inactive_unknown_note": "Inconnu : la source ne montre pas les tags inactifs de cette plateforme (%s).",
+        "kpi_inactive_partial": " (hors %s : inconnu)",
         "default_title": "Audit de tag management",
         "default_method": "Méthode : lecture statique des conteneurs (tags, déclencheurs, bloqueurs, périmètres). "
                           "À confirmer en mode Aperçu/Debug de chaque outil sur le site réel.",
+        "scope_section": "Cadre et limites de l'audit",
+        "essentials_section": "L'essentiel : verdicts et actions",
+        "essentials_headers": ["Constat", "Verdict", "Action", "Détail"],
         "sources_section": "Périmètre de l'analyse et limites des sources",
         "sources_headers": ["Plateforme", "Conteneur", "Version", "Source", "Date", "Limites de cette source"],
         "kpi_section": "Chiffres clés",
@@ -154,8 +193,8 @@ LABELS = {
         "kpi_platforms": "Nombre de plateformes analysées",
         "by_platform": "Répartition par plateforme", "by_platform_headers": ["Plateforme", "Tags", "Actifs", "Inactifs"],
         "total": "Total",
-        "by_category": "Répartition des tags par destination / catégorie (toutes plateformes)",
-        "by_category_headers": ["Catégorie / Destination", "Tags"],
+        "by_category": "Tags actifs par destination / catégorie (toutes plateformes ; tags inactifs non comptés)",
+        "by_category_headers": ["Catégorie / Destination", "Tags actifs"],
         "tags_headers": ["Plateforme", "ID Tag", "Nom du tag / Destination", "Catégorie", "Type technique",
                          "Événement / Données envoyées", "Déclencheur", "Bloqueur(s) / Exceptions",
                          "Périmètre (Tag Commander)", "Statut", "Remarques particulières"],
@@ -164,6 +203,7 @@ LABELS = {
                             "Comportement", "Initialisation (Default / configuration)", "Mise à jour (Update / après choix)"],
         "consent_extra": "Paramètres complémentaires :",
         "findings_title": "Constats et points d'attention (analyse statique)",
+        "findings_title_live": "Constats et points d'attention (conteneurs et test réel)",
         "asterisk": "* Verdict établi depuis le conteneur seul, sans test réel. Le consentement (et le Consent Mode) est "
                     "souvent géré en amont par le bandeau cookies : à confirmer par un test (requêtes réseau avant et "
                     "après le choix dans le bandeau).",
@@ -171,6 +211,9 @@ LABELS = {
         "server_title": "Hits envoyés à un endpoint de tagging server-side (ce qui quitte le navigateur)",
         "server_headers": ["Plateforme", "Endpoint serveur", "ID Tag", "Événement / hit", "Paramètres envoyés",
                            "Données fournies par l'utilisateur", "Remarques"],
+        "sheet_live": "Test réel",
+        "live_title": "Test en conditions réelles : ce qui est parti du navigateur, étape par étape et par destination",
+        "live_headers": ["Étape testée", "État du consentement"], "live_notes": "Remarques / verdict",
         "server_note": "Ce que le serveur fait ensuite de ces hits (partenaires destinataires, règles de consentement, "
                        "enrichissement) n'est pas visible depuis le conteneur web : il faut l'export du conteneur "
                        "serveur ou son mode aperçu.",
@@ -212,6 +255,21 @@ def validate_spec(spec, L):
     for n, r in enumerate(spec.get("server_side", []), start=1):
         if not isinstance(r, dict) or not r.get("platform") or not r.get("endpoint"):
             errors.append("server_side #%d: 'platform' and 'endpoint' are required" % n)
+    live = spec.get("live_test")
+    if live:
+        cols = live.get("columns") or []
+        if not cols:
+            errors.append("live_test: 'columns' is required")
+        if live.get("column_groups") and sum(g.get("span", 0) for g in live["column_groups"]) != len(cols):
+            errors.append("live_test: the spans of 'column_groups' must add up to the number of columns")
+        for n, r in enumerate(live.get("rows") or [], start=1):
+            if not r.get("step") or len(r.get("cells") or []) != len(cols):
+                errors.append("live_test row #%d: 'step' and one cell per column (%d) are required" % (n, len(cols)))
+    for n, e in enumerate(spec.get("summary_findings") or [], start=1):
+        if not e.get("finding") or not e.get("verdict"):
+            errors.append("summary_findings #%d: 'finding' and 'verdict' are required" % n)
+        if e.get("ref") and not (isinstance(e["ref"], int) and 1 <= e["ref"] <= len(_findings(spec))):
+            errors.append("summary_findings #%d: 'ref' must be the number of a finding (1..%d)" % (n, len(_findings(spec))))
     for n, k in enumerate(spec.get("kpis", []), start=1):
         if not k.get("label"):
             errors.append("kpis #%d: 'label' is required" % n)
@@ -237,10 +295,14 @@ def _ends_star(v):
     return isinstance(v, str) and v.rstrip().endswith("*")
 
 
-def _asterisk_note(spec, L):
-    """Legend text if a consent value (key figure or consent row) ends with '*'."""
-    used = any(_ends_star(k.get("value")) for k in spec.get("kpis", [])) or \
-        any(_ends_star(c) for row in spec.get("consent_rows", []) for c in row)
+def _asterisk_note(spec, L, summary=False):
+    """Legend text if a value shown on that sheet ends with '*' (Summary: key figures and verdicts;
+    Consent sheet: key figures or consent rows)."""
+    used = any(_ends_star(k.get("value")) for k in spec.get("kpis", []))
+    if summary:
+        used = used or any(_ends_star(e.get(k)) for e in spec.get("summary_findings") or [] for k in ("verdict", "action"))
+    else:
+        used = used or any(_ends_star(c) for row in spec.get("consent_rows", []) for c in row)
     return spec.get("consent_asterisk_note", L["asterisk"]) if used else None
 
 
@@ -269,12 +331,52 @@ def _build_summary(wb, spec, platforms, L):
     ws.sheet_view.showGridLines = False
     act = L["active_prefix"]
     ina = L["inactive_prefix"]
+    unknown = [p for p in platforms if p in (spec.get("inactive_unknown") or [])]
 
     _put(ws, 1, 1, spec.get("title", L["default_title"])).font = TITLE_FONT
-    _put(ws, 2, 1, spec.get("subtitle", "")).font = SUBTITLE_FONT
-    _put(ws, 3, 1, spec.get("method_note", L["default_method"])).font = SUBTITLE_FONT
+    for row, text in ((2, spec.get("subtitle", "")), (3, spec.get("method_note", L["default_method"]))):
+        c = _put(ws, row, 1, text)
+        c.font, c.alignment = SUBTITLE_FONT, WRAP_TOP
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
+        ws.row_dimensions[row].height = max(15, 14 * math.ceil(len(str(text)) / 150))
 
     r = 5
+    scope = spec.get("scope_limits") or []
+    if scope:
+        r = _section(ws, r, L["scope_section"])
+        r = _bullets(ws, r, scope)
+        r += 1
+    essentials = spec.get("summary_findings") or []
+    if essentials:
+        r = _section(ws, r, L["essentials_section"])
+        # finding in A, verdict in B, action across C:E, detail in F (widths set at the end)
+        h = L["essentials_headers"]
+        _header(ws, r, [h[0], h[1], h[2], "", "", h[3]])
+        ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=5)
+        r += 1
+        for e in essentials:
+            detail = e.get("where") or ""
+            ref = e.get("ref")
+            if ref:
+                title = _findings(spec)[ref - 1]["title"]
+                detail = (L["finding_ref"] % title) + (" ; " + detail if detail else "")
+            cells = {1: e.get("finding"), 2: e.get("verdict"), 3: e.get("action"), 4: "", 5: "", 6: detail}
+            for col, v in cells.items():
+                c = _put(ws, r, col, v)
+                c.font, c.border, c.alignment = BODY_FONT, BORDER, WRAP_TOP
+                if col == 2:
+                    c.font = BOLD_BODY_FONT
+                if e.get("highlight"):
+                    c.fill = ANOMALY_FILL
+            if ref:
+                link = ws.cell(row=r, column=6)
+                link.hyperlink = "#'%s'!A%d" % (L["sheet_findings"], _finding_row(ref, spec))
+                link.font = Font(name=FONT_NAME, size=10, color="1F4E79", underline="single")
+            ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=5)
+            lines = max(len(str(cells[1] or "")) / 55, len(str(cells[3] or "")) / 50, len(str(cells[6] or "")) / 55)
+            ws.row_dimensions[r].height = max(30, 14 * math.ceil(lines))
+            r += 1
+        r += 1
     sources = spec.get("sources", [])
     if sources:
         r = _section(ws, r, L["sources_section"])
@@ -293,7 +395,8 @@ def _build_summary(wb, spec, platforms, L):
     auto = [
         (L["kpi_total"], "=COUNTA(%s)" % RANGE["{ID}"]),
         (L["kpi_active"], "=SUMPRODUCT(--(%s))" % _prefix_test(RANGE["{STATUS}"], act)),
-        (L["kpi_inactive"], "=SUMPRODUCT(--(%s))" % _prefix_test(RANGE["{STATUS}"], ina)),
+        (L["kpi_inactive"] + (L["kpi_inactive_partial"] % ", ".join(unknown) if unknown else ""),
+         "=SUMPRODUCT(--(%s))" % _prefix_test(RANGE["{STATUS}"], ina)),
         (L["kpi_platforms"], len(platforms)),
     ]
     for label, val in auto:
@@ -309,7 +412,7 @@ def _build_summary(wb, spec, platforms, L):
             c = _put(ws, r, 2, kpi.get("value"))
         c.font, c.alignment = BOLD_BODY_FONT, Alignment(horizontal="left")
         r += 1
-    note = _asterisk_note(spec, L)
+    note = _asterisk_note(spec, L, summary=True)
     if note:
         _legend(ws, r, note, 6)
         r += 1
@@ -323,7 +426,10 @@ def _build_summary(wb, spec, platforms, L):
         _put(ws, r, 1, p)
         ws.cell(row=r, column=2, value="=COUNTIF(%s,A%d)" % (RANGE["{PLATFORM}"], r))
         ws.cell(row=r, column=3, value="=SUMPRODUCT((%s=A%d)*(%s))" % (RANGE["{PLATFORM}"], r, _prefix_test(RANGE["{STATUS}"], act)))
-        ws.cell(row=r, column=4, value="=SUMPRODUCT((%s=A%d)*(%s))" % (RANGE["{PLATFORM}"], r, _prefix_test(RANGE["{STATUS}"], ina)))
+        if p in unknown:
+            ws.cell(row=r, column=4, value=L["inactive_unknown"])
+        else:
+            ws.cell(row=r, column=4, value="=SUMPRODUCT((%s=A%d)*(%s))" % (RANGE["{PLATFORM}"], r, _prefix_test(RANGE["{STATUS}"], ina)))
         for col in range(1, 5):
             c = ws.cell(row=r, column=col)
             c.font, c.border = BODY_FONT, BORDER
@@ -334,15 +440,19 @@ def _build_summary(wb, spec, platforms, L):
     for col, letter in ((2, "B"), (3, "C"), (4, "D")):
         c = ws.cell(row=r, column=col, value="=SUM(%s%d:%s%d)" % (letter, first, letter, r - 1))
         c.font, c.alignment = BOLD_BODY_FONT, CENTER
+    if unknown:
+        r += 1
+        _legend(ws, r, L["inactive_unknown_note"] % ", ".join(unknown), 6)
 
     r += 2
     r = _section(ws, r, L["by_category"])
     _header(ws, r, L["by_category_headers"])
     r += 1
     first = r
-    for cat in spec.get("categories", []):
+    active_cats = {t.get("category") for t in spec.get("tags", []) if str(t.get("status", "")).startswith(act)}
+    for cat in [c for c in spec.get("categories", []) if c in active_cats]:
         _put(ws, r, 1, cat)
-        ws.cell(row=r, column=2, value="=COUNTIF(%s,A%d)" % (RANGE["{CATEGORY}"], r))
+        ws.cell(row=r, column=2, value="=SUMPRODUCT((%s=A%d)*(%s))" % (RANGE["{CATEGORY}"], r, _prefix_test(RANGE["{STATUS}"], act)))
         for col in (1, 2):
             c = ws.cell(row=r, column=col)
             c.font, c.border = BODY_FONT, BORDER
@@ -424,22 +534,49 @@ def _build_consent(wb, spec, L):
             ws.row_dimensions[r].height = max(30, 14 * math.ceil(len(p) / 120))
             r += 1
 
-    r += 1
-    ws.cell(row=r, column=1, value=L["findings_title"]).font = SECTION_FONT
-    r += 1
-    for item in _findings(spec):
+    for col, w in {"A": 16, "B": 26, "C": 32, "D": 40, "E": 30, "F": 30}.items():
+        ws.column_dimensions[col].width = w
+    return ws
+
+
+def _bullets(ws, r, items, last_col=6, width=150):
+    """One merged, wrapped row per item; returns the next free row."""
+    for text in items:
+        c = _put(ws, r, 1, "•  " + text)
+        c.font, c.alignment = BODY_FONT, WRAP_TOP
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=last_col)
+        ws.row_dimensions[r].height = max(15, 14 * math.ceil(len(text) / width))
+        r += 1
+    return r
+
+
+def _finding_row(n, spec=None):
+    """Row of finding n's title in the Findings sheet: after the scope block if any (section title,
+    one row per item, blank), then the findings title, a blank row, and 3 rows per finding."""
+    k = len((spec or {}).get("scope_limits") or [])
+    return 3 + (k + 2 if k else 0) + 3 * (n - 1)
+
+
+def _build_findings(wb, spec, L):
+    ws = wb.create_sheet(L["sheet_findings"])
+    ws.sheet_view.showGridLines = False
+    r = 1
+    scope = spec.get("scope_limits") or []
+    if scope:
+        ws.cell(row=1, column=1, value=L["scope_section"]).font = SECTION_FONT
+        r = _bullets(ws, 2, scope, width=130) + 1
+    ws.cell(row=r, column=1, value=L["findings_title_live" if spec.get("live_test") else "findings_title"]).font = SECTION_FONT
+    for n, item in enumerate(_findings(spec), start=1):
+        r = _finding_row(n, spec)
         _put(ws, r, 1, item["title"]).font = BOLD_BODY_FONT
         ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=6)
-        r += 1
-        cell = _put(ws, r, 1, item["text"])
+        cell = _put(ws, r + 1, 1, item["text"])
         cell.font, cell.alignment = BODY_FONT, WRAP_TOP
         if item.get("highlight"):
             for col in range(1, 7):
-                ws.cell(row=r, column=col).fill = ANOMALY_FILL
-        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=6)
-        ws.row_dimensions[r].height = max(32, 14 * math.ceil(len(item["text"]) / 115))
-        r += 2
-
+                ws.cell(row=r + 1, column=col).fill = ANOMALY_FILL
+        ws.merge_cells(start_row=r + 1, start_column=1, end_row=r + 1, end_column=6)
+        ws.row_dimensions[r + 1].height = max(32, 14 * math.ceil(len(item["text"]) / 130))
     for col, w in {"A": 16, "B": 26, "C": 32, "D": 40, "E": 30, "F": 30}.items():
         ws.column_dimensions[col].width = w
     return ws
@@ -465,8 +602,53 @@ def _build_server(wb, spec, L):
     return ws
 
 
+def _build_live(wb, spec, L):
+    live = spec["live_test"]
+    ws = wb.create_sheet(L["sheet_live"])
+    ws.sheet_view.showGridLines = False
+    _put(ws, 1, 1, L["live_title"]).font = SECTION_FONT
+    r = 2
+    if live.get("context"):
+        c = _put(ws, 2, 1, live["context"])
+        c.font, c.alignment = SUBTITLE_FONT, WRAP_TOP
+        ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=len(live["columns"]) + 3)
+        ws.row_dimensions[2].height = max(30, 14 * math.ceil(len(live["context"]) / 160))
+        r = 3
+    headers = L["live_headers"] + list(live["columns"]) + [L["live_notes"]]
+    groups = live.get("column_groups") or []
+    if groups:
+        col = 3
+        for g in groups:
+            c = _put(ws, r, col, g["label"])
+            c.font, c.fill, c.alignment, c.border = HEADER_FONT, PatternFill(start_color="2F5597", end_color="2F5597", fill_type="solid"), CENTER, BORDER
+            if g["span"] > 1:
+                ws.merge_cells(start_row=r, start_column=col, end_row=r, end_column=col + g["span"] - 1)
+            col += g["span"]
+        ws.row_dimensions[r].height = 30
+        r += 1
+    _header(ws, r, headers)
+    first = r + 1
+    r += 1
+    for item in live.get("rows") or []:
+        vals = [item.get("step", ""), item.get("consent", "")] + list(item["cells"]) + [item.get("notes", "")]
+        for col, v in enumerate(vals, start=1):
+            c = _put(ws, r, col, v)
+            c.font, c.border, c.alignment = BODY_FONT, BORDER, WRAP_TOP
+            if 3 <= col < len(vals) and v and not str(v).startswith(("-", "—", "non ", "not ")):
+                c.fill = ACTIVE_FILL
+        ws.row_dimensions[r].height = max(30, 14 * math.ceil(max(len(str(v)) for v in vals) / 22))
+        r += 1
+    if live.get("legend"):
+        _legend(ws, r + 1, live["legend"], len(headers))
+    widths = [30, 20] + [17] * len(live["columns"]) + [48]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = ws.cell(row=first, column=3)
+    return ws
+
+
 def build_workbook(spec: dict, output_path: str) -> str:
-    """Builds the audit workbook (3 sheets, 4 with "server_side") and saves it to output_path.
+    """Builds the audit workbook (Summary, Findings, Tags, Consent, plus "server_side" and "live_test" when given).
 
     Then run /mnt/skills/public/xlsx/scripts/recalc.py on the produced file.
     """
@@ -481,10 +663,14 @@ def build_workbook(spec: dict, output_path: str) -> str:
             platforms.append(t["platform"])
     wb = openpyxl.Workbook()
     _build_summary(wb, spec, platforms, L)
+    if _findings(spec):
+        _build_findings(wb, spec, L)
     _build_tags(wb, spec, L)
     _build_consent(wb, spec, L)
     if spec.get("server_side"):
         _build_server(wb, spec, L)
+    if spec.get("live_test"):
+        _build_live(wb, spec, L)
     wb.save(output_path)
     return output_path
 
