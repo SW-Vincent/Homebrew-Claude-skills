@@ -144,7 +144,9 @@ own server URL. Simpler cases are common: the event tag on an earlier trigger th
 (Page View against DOM Ready, a purchase pushed to the dataLayer above the container snippet), or
 the Google tag restricted by a condition, a blocker or a consent setting that the event tag does
 not have. Live, watch for any request to `google-analytics.com` or `analytics.google.com` next to
-the endpoint's hits. With a placeholder ID the hit is lost; with a real one it bypasses the server.
+the endpoint's hits. Either way, Google receives the hit (IP address, identifiers, page URL, any user data)
+without the consent filtering done on the server: it is a data-protection issue first, even
+with a placeholder ID that no property collects; the lost measurement comes second.
 Test it: fetch the page's HTML, remove the CMP loader script, write the result into a same-origin
 iframe (`document.open()` / `write()` on a new iframe), then trigger the event inside it and watch
 for a request to `google-analytics.com`. If you cannot test, write it as a point to confirm with

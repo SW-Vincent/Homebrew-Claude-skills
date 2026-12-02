@@ -323,8 +323,10 @@ after the choice: the page view is then sent, but check what remains of the refe
   DOM Ready, Window Loaded, a consent event or a custom script; a dataLayer event pushed above the
   container snippet, processed before even the Page View trigger); when the Google tag has a condition, a blocker
   or a consent setting the event tag lacks (some pages, refused consent); when no tag sequencing
-  orders them. The event then goes **client-side**, straight to Google Analytics: with a real ID it
-  bypasses the server (and the consent filtering done there), with a placeholder ID it is lost.
+  orders them. The event then goes **client-side**, straight to Google Analytics. The main issue is
+  data protection, not measurement: Google receives the hit (IP address, identifiers, page URL,
+  any user data such as an email) without the consent filtering done on the server, even with a
+  placeholder ID that no property collects. The lost measurement comes second.
   `ANOMALY` when the container alone shows the event can fire first, point to confirm otherwise;
   method and test in `references/server_side_user_data_consent_apis.md` section 2.
 - **Anomaly or point to confirm.** Write `ANOMALY` only when the container alone proves the defect,
