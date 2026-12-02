@@ -316,9 +316,12 @@ after the choice: the page view is then sent, but check what remains of the refe
   blocker that contradicts the trigger, consent-gated tag evaluated
   only at page load (Step 5: first page view and origin of the visit lost), identical tags fired by
   the same trigger, several pixel IDs of the same vendor, preproduction URLs in a production scope.
-- **GA4 event tags that can fire before their Google tag.** Check it every time a Google tag sets a
-  server URL (or other settings the events rely on): an event tag only inherits them if that Google
-  tag has already fired on the page. Compare their triggers and conditions. The event can fire
+- **Server-bound GA4 event tags that can fire before the Google tag that routes them.** Scope: a
+  Google tag that sends to the server-side endpoint (`server_container_url` or `transport_url`), and
+  the GA4 event tags with the same measurement ID, which have no server URL of their own and reach
+  the endpoint only by inheriting that Google tag's configuration, so only if it has already fired
+  on the page. Compare the triggers and conditions of each such event tag with that Google tag's.
+  The event can fire
   first when, for example, it fires on an earlier trigger than the Google tag (Page View against
   DOM Ready, Window Loaded, a consent event or a custom script; a dataLayer event pushed above the
   container snippet, processed before even the Page View trigger); when the Google tag has a condition, a blocker
