@@ -238,6 +238,15 @@ publishes. A vendor's consent handling missing from the containers often sits th
     check each identifier is one the CMP really publishes, and fits the type's purpose. A type tied
     to an identifier the CMP does not publish (or to nothing) stays denied whatever the visitor
     chooses: name the tags that depend on it (GA4, Clarity, Google Ads features...).
+- **Consent identifiers, on every platform.** List every consent identifier the container uses
+  (vendor, category or purpose names, consent states), with where it appears (trigger, blocker,
+  template mapping, custom HTML, JavaScript variable) and the operator that reads it. What the
+  container proves alone, settle it now: the same vendor written two ways, an operator that cannot
+  match (`equals` against a list), a consent condition only evaluated on events that happen before
+  the CMP's update event (the condition stays frozen at its first value on that page). What it
+  cannot settle goes to the live check: whether each identifier is one the CMP really publishes
+  (a typo such as a doubled letter only shows there), what a custom script or a derived variable
+  really returns, whether the tags react to a consent change without a reload.
 - **MTM**: read the `MatomoConfiguration` variable (`requireConsent`, `requireCookieConsent`,
   `setConsentGiven`, `rememberConsentGiven`) and the tags that drive it. A configuration without a
   consent requirement does not prove there is no management: the CMP may block the container from

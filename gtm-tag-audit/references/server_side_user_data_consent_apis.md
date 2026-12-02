@@ -71,7 +71,23 @@ good understanding of the container first. It serves three purposes, which decid
   (a vendor identifier, a consent string, a list separator) must match what the conditions expect;
 - **test likely problems**: a dependency that can fail (the CMP not loading because of an ad
   blocker, a tag that must fire before another), a duplicate, a hit sent before consent.
-**Which tests to run is your decision**, drawn from the audit: on a server-side setup, the events
+**The container decides the tests.** Its reading proves part of the behaviour alone (internal
+consistency, operators, firing order, mappings) and shows what it cannot settle: the values the CMP
+really publishes, what custom code and derived variables really return, what happens when consent
+changes on a page, what the server does. Only the latter need a test, and a verdict "works as
+intended" on them needs an observation, not the container's intent.
+**When consent depends on a CMP, these checks are not optional** (with the steps below):
+- compare the container's list of consent identifiers (SKILL.md, Step 5) with what the CMP
+  publishes (dataLayer variables and events, its JavaScript API): unknown identifiers, a different
+  format (prefix, case, separator, list vs single value);
+- compute each derived consent variable on the real state: run its extracted code in the page
+  against the live dataLayer, or read it in GTM Preview (Tag Assistant) when the user has access,
+  which also shows which tags fired or were blocked at each event;
+- check that each custom consent script produces what it should (the event it pushes and its
+  values) and read the console for errors: an error in a custom HTML tag does not break the page;
+- after the choice, on the same page and without reloading, replay an action (click, scroll,
+  simulated form) and check that consented tags fire; after a withdrawal, that they no longer do.
+**Which other tests to run is your decision**, drawn from the audit: on a server-side setup, the events
 sent to the endpoint decide which actions to reproduce; whether to test granular consent choices
 depends on how the consent is applied (per vendor on the server, one template for everything...).
 The steps below are the toolbox, not a checklist. Two things are fixed: never submit a real form,
