@@ -244,9 +244,12 @@ publishes. A vendor's consent handling missing from the containers often sits th
   container proves alone, settle it now: the same vendor written two ways, an operator that cannot
   match (`equals` against a list), a consent condition only evaluated on events that happen before
   the CMP's update event (the condition stays frozen at its first value on that page). What it
-  cannot settle goes to the live check: whether each identifier is one the CMP really publishes
-  (a typo such as a doubled letter only shows there), what a custom script or a derived variable
-  really returns, whether the tags react to a consent change without a reload.
+  cannot settle goes to the live check, never stated as a fact: when the CMP pushes its events
+  (on every page load, before any choice, only on a choice), whether each identifier is one the
+  CMP really publishes (a typo such as a doubled letter only shows there), what a custom script or
+  a derived variable really returns, whether the tags react to a consent change without a reload.
+  The live check then makes the four consent checks listed in
+  `references/server_side_user_data_consent_apis.md` section 2, console errors included.
 - **MTM**: read the `MatomoConfiguration` variable (`requireConsent`, `requireCookieConsent`,
   `setConsentGiven`, `rememberConsentGiven`) and the tags that drive it. A configuration without a
   consent requirement does not prove there is no management: the CMP may block the container from
