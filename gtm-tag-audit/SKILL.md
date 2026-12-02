@@ -161,7 +161,11 @@ client code did not show (paused tags, native consent).
 - **Vendor and category**: from the tag type, then the identifier (prefix `G-`, `AW-`), the domains
   called, the parameters (`pixelId`, `partnerId`). For a GTM custom template, follow the method in
   `references/gtm.md` section 6. If the vendor stays uncertain, write "vendor to confirm, domain
-  X": a wrong attribution is worse than a "to check" cell.
+  X": a wrong attribution is worse than a "to check" cell. One publisher can have several tools
+  with different purposes: never merge them. Microsoft is the usual trap: Microsoft Advertising
+  UET (advertising and conversions, `bat.bing.com`, numeric tag ID, `uetq`) is not Microsoft
+  Clarity (session recordings and heatmaps, `clarity.ms`, alphanumeric project ID, `clarity(...)`),
+  even when a gallery template name or a single "Microsoft" vendor in the CMP covers both.
 - **Data sent**: resolve each reference to what it really reads (dataLayer variable, cookie, URL),
   not "macro 24". Note the event (standard or custom) and the key variables passed. Flag email or
   phone sent in clear to an advertising vendor.
@@ -312,6 +316,17 @@ after the choice: the page view is then sent, but check what remains of the refe
   blocker that contradicts the trigger, consent-gated tag evaluated
   only at page load (Step 5: first page view and origin of the visit lost), identical tags fired by
   the same trigger, several pixel IDs of the same vendor, preproduction URLs in a production scope.
+- **GA4 event tags that can fire before their Google tag.** Check it every time a Google tag sets a
+  server URL (or other settings the events rely on): an event tag only inherits them if that Google
+  tag has already fired on the page. Compare their triggers and conditions. The event can fire
+  first when, for example, it fires on an earlier trigger than the Google tag (Page View against
+  DOM Ready, Window Loaded, a consent event or a custom script; a dataLayer event pushed above the
+  container snippet, processed before even the Page View trigger); when the Google tag has a condition, a blocker
+  or a consent setting the event tag lacks (some pages, refused consent); when no tag sequencing
+  orders them. The event then goes **client-side**, straight to Google Analytics: with a real ID it
+  bypasses the server (and the consent filtering done there), with a placeholder ID it is lost.
+  `ANOMALY` when the container alone shows the event can fire first, point to confirm otherwise;
+  method and test in `references/server_side_user_data_consent_apis.md` section 2.
 - **Anomaly or point to confirm.** Write `ANOMALY` only when the container alone proves the defect,
   whatever the site does: a `Checks` line, a blocker covering its own trigger, conditions that
   contradict each other. A condition on a variable that reads the page (JavaScript, DOM element,
