@@ -116,6 +116,7 @@ the tags or triggers that drive it:
 | `setConsentGiven`, `rememberConsentGiven` (+ duration in hours), `forgetConsentGiven` | consent given, remembered, withdrawn through the configuration |
 | `enableDoNotTrack` | honours the Do Not Track header |
 | `disableCookies` | measurement without cookies |
+| `requireConsentForRestrictedData` | "hybrid tracking": visitors who have not consented are measured under the consent exemption, cookies are withheld until consent (this call replaces `requireCookieConsent`), and data the exemption excludes (campaigns, full referrer, User ID...) is only collected after consent. New feature (late 2026) still evolving: check Matomo's current documentation before relying on this description |
 
 Also look for a `CustomHtml` tag that calls `_paq.push(['setConsentGiven'])` (or `requireConsent`,
 `rememberConsentGiven`) fired by a CMP event, and for triggers or blockers that read the CMP state
