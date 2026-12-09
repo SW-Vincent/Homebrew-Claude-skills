@@ -284,7 +284,10 @@ The container alone does not allow a choice. In the browser's Network tab, on a 
 - What is the value of the `gcs` parameter of the measurement requests? `G100` indicates denied
   signals (ad and analytics), `G111` granted signals: requests with `G100` before the choice
   indicate Advanced.
-Repeat the measurement after a refusal, then after an acceptance.
+Repeat the measurement after a refusal, then after an acceptance. When a Google tag is gated on
+another category than its product's (a conversion gated on statistics, for example), also test
+that category alone: the tag can fire with its consent type denied, an Advanced behaviour of that
+tag alone that "accept all" and "refuse all" never show.
 
 ### 7.4 Case where even 7.1 becomes not determinable
 
