@@ -41,13 +41,22 @@ When a browser tool is available (Claude in Chrome), offer it once the user agre
    start time), and, to know who sent a hit, wrap `fetch`, `sendBeacon` and the image `src` setter
    to log the URL and the script at the top of the call stack (on a new page load, right after the
    navigation). Read the endpoint's response: it lists the pixels the server returns. Return
-   parameter **names** and whether a value is present, never the values themselves.
+   parameter **names** and whether a value is present, never the values themselves. The browser
+   tool may refuse to return text that looks like a query string or a cookie: return names and
+   short flags only, and for a long output write it into a full-screen overlay in the page and
+   read it with the page-text tool.
 2. **Start from a clean state, then test the consent states that matter.** With the user's
    agreement, delete the site's cookies and storage, then load a new page (a page still open can
    set cookies again). Cookies set by the server as HttpOnly (first-party ID) cannot be deleted by
    a script: say so. Usual states: before the choice, after a refusal (next page), after an
-   acceptance (same page and next page); a single vendor accepted then withdrawn when consent is
-   applied per vendor. After "accept all", read the effective state of every consent type (`gcs`,
+   acceptance (same page and next page); a category alone (statistics only, marketing only) only
+   to confirm a gap found between the banner and the containers, or what reading cannot settle
+   (SKILL.md, Step 5), not for every vendor; a single vendor accepted then withdrawn when consent
+   is applied per vendor. Basic or Advanced is judged on the states before the choice and after a
+   refusal, per product, never on "accept all". A Google tag gated on another category than its
+   product's is such a gap: it can fire with its consent type denied, an Advanced behaviour of
+   that tag alone that only the partial choice shows (an ads conversion sent with `ad_storage`
+   denied, for example). After "accept all", read the effective state of every consent type (`gcs`,
    or the Google tag's internal state): a type still denied is traced back to its identifier in
    the consent template's mapping (SKILL.md, Step 5) before any other explanation. Read the consent state carried by each endpoint hit (`gcs`, `gcd`)
    and what the server returns in each state: a denied hit can still reach the server (Consent
@@ -75,17 +84,29 @@ When a browser tool is available (Claude in Chrome), offer it once the user agre
    list): a hit re-sent by the Google tag after a consent update carries the parameters of the
    first one, a re-fired tag carries new ones. A server-side destination (GA4 fed by the server,
    Conversions API) leaves no trace in the browser: say it is not observable, not "unknown".
+   Tie every vendor request to the script that loaded it (initiator, script tag, loader
+   attribute). A vendor absent or paused in the containers but seen on the site is loaded
+   elsewhere, often by another tool (a marketing automation script loading its ad pixels, a chat
+   or CMS plugin): report it as a scattered tag pushed by another solution, with the consent it
+   really follows.
 5. **Warn before simulating**: a simulated event is a real production hit. The server may turn it
    into a vendor conversion (Google Ads, Meta lead...) and it lands in the analytics data. Ask
    first, simulate each event once, and give the user the time of each test so they can exclude it.
+   When asking, offer, case by case, to test without the tools receiving the hits: before the
+   simulation, wrap `fetch`, `sendBeacon`, XHR and the `src` of images, scripts and iframes so that
+   requests to the vendors' and analytics domains are read, then dropped; afterwards, check in the
+   resource timing that none left. This only stops what the browser sends to tags: a real form
+   still reaches the site's back office, so a form is still never submitted and the event is still
+   simulated with a `dataLayer.push`.
 Report it in the audit workbook (SKILL.md, Step 7): tie each observation to the tag or custom
 logic that explains it (a page view that is in fact a Google tag re-fired by a CMP script, for
 example), give a verdict on the workbook's scale (SKILL.md, Step 7), and put the limits in the scope block.
 Personal data sent in clear **to the client's own endpoint** is a point of attention, not an
 anomaly: the server may hash or drop it before relaying; it becomes an anomaly once seen relayed in
-clear to a vendor. A verdict on consent holds only for the states tested: without a granular
-test (one vendor accepted, then withdrawn), write "OK for accept all / refuse all", never that
-per-vendor gating is correct. Limits:
+clear to a vendor. An observed verdict on consent holds only for the states tested: without a
+granular test (one vendor accepted, then withdrawn), write "OK for accept all / refuse all", never
+that per-vendor gating is correct. What the container proves alone (the banner/container
+comparison of SKILL.md, Step 5) is stated as proven by the container, not as observed. Limits:
 - **incomplete by nature**: a tag can be 100% server and leave no trace in the browser, so seeing
   nothing proves nothing; a pixel returned by the server may also depend on the session (first
   page view only, for example);

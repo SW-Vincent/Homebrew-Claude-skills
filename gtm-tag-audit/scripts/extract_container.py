@@ -613,11 +613,57 @@ def gtm_client(text, include_infra):
     r = data["resource"]
     macros, tags, preds, rules = r.get("macros", []), r.get("tags", []), r.get("predicates", []), r.get("rules", [])
 
-    def pred_text(k):
+    # Trigger groups and listeners: the client code only tests gtm.triggers against an ID. Resolve the ID to
+    # what it means: a listener type, or the member triggers of a group (each member = the rule that adds
+    # its listening __tg tag).
+    listeners, groups, member_of = {}, {}, {}
+    for j, t in enumerate(tags):
+        uid, f = t.get("vtp_uniqueTriggerId"), t.get("function", "")
+        if f == "__tg" and t.get("vtp_triggerIds"):
+            groups[uid] = [x for x in t["vtp_triggerIds"][1:]]
+        elif f == "__tg" and t.get("vtp_firingId"):
+            member_of[j] = t["vtp_firingId"]
+        elif uid and f in GTM_INFRA:
+            listeners[uid] = f
+    member_cond = {}
+    for ru in rules:
+        cl = {}
+        for c in ru:
+            cl.setdefault(c[0], []).extend(c[1:])
+        for t in cl.get("add", []):
+            if t in member_of:
+                member_cond.setdefault(member_of[t], []).append((cl.get("if", []), cl.get("unless", [])))
+    TRIG_RE = re.compile(r"\(\^\|,\)([0-9_]+)\(\$\|,\)")
+    referenced = set()
+
+    def trigger_meaning(uid):
+        if uid in groups:
+            parts = []
+            for m in groups[uid]:
+                alts = []
+                for i_, u_ in member_cond.get(m, []):
+                    s = " & ".join(pred_text(k, False) for k in i_)
+                    if u_:
+                        s += " UNLESS " + " | ".join(pred_text(k, False) for k in u_)
+                    alts.append(s or "?")
+                parts.append("(" + (" OR ".join(alts) if alts else "member %s not found" % m) + ")")
+            return "trigger group %s: all of %s, fires once per page when all have occurred" % (uid, " + ".join(parts))
+        if uid in listeners:
+            return "listener %s %s" % (listeners[uid], uid)
+        return None
+
+    def pred_text(k, resolve=True):
         p = preds[k]
         op = GTM_OPS.get(p.get("function"), p.get("function"))
-        return "%s %s %s%s" % (_gtm_render(p.get("arg0"), macros), op, _gtm_render(p.get("arg1"), macros),
-                               " (case-insensitive)" if p.get("ignore_case") else "")
+        s = "%s %s %s%s" % (_gtm_render(p.get("arg0"), macros), op, _gtm_render(p.get("arg1"), macros),
+                            " (case-insensitive)" if p.get("ignore_case") else "")
+        m = TRIG_RE.search(str(p.get("arg1"))) if p.get("function") == "_re" else None
+        if resolve and m:
+            referenced.add(m.group(1))
+            meaning = trigger_meaning(m.group(1))
+            if meaning:
+                s = "[%s]" % meaning  # replaces the raw gtm.triggers regex, which says nothing by itself
+        return s
 
     firing = {j: [] for j in range(len(tags))}
     blocking = {j: [] for j in range(len(tags))}
@@ -705,6 +751,13 @@ def gtm_client(text, include_infra):
     notes = ["Client code: tag, trigger and variable names are not in the file. The tag_id is the ID shown in the GTM interface.",
              "%d GTM infrastructure tags (listeners, trigger groups) %s." %
              (infra, "included" if include_infra else "excluded from the view")]
+    unused = [u for u in sorted(set(listeners) | set(groups)) if u not in referenced]
+    if unused:
+        notes.append("Listeners and trigger groups that no tag uses (leftovers, they still run on the page): %s."
+                     % "; ".join("%s %s" % ("trigger group" if u in groups else listeners[u], u) for u in unused))
+    if groups:
+        notes.append("Trigger groups are resolved in the conditions as [trigger group ID: all of (member) + "
+                     "(member)]: check whether one member is the CMP's consent event (Step 5).")
     for row in out_tags:
         if row["type"].startswith("__dest_"):
             row["destination"] = destination_info(row["params"].get("destinationId"))
@@ -1214,7 +1267,7 @@ def one_line(t):
                                           cut("; ".join(sorted({str(l["trigger"]) for l in ls})), 70),
                                           cut("; ".join(sorted({l["scope"] for l in ls if l["scope"]})), 110))
     return "%s | %s | %s | F: %s | B: %s" % (t["id"], t.get("name") or t.get("name_md5") or "-", t.get("type"),
-                                            cut(" || ".join(cond(c) for c in t.get("firing", [])), 110),
+                                            cut(" || ".join(cond(c) for c in t.get("firing", [])), 220),
                                             cut(" || ".join(cond(c) for c in t.get("blocking", [])), 110))
 
 

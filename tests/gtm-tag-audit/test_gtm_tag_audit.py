@@ -225,6 +225,34 @@ class Extraction(unittest.TestCase):
         self.assertEqual(len(view["checks"]), 1, view["checks"])
         self.assertIn("#5: {{_event}} EQUALS .*; blocks tags 40", view["checks"][0])
 
+    def test_trigger_groups_and_listeners_are_resolved(self):
+        # group 1_9 = page view + CMP consent event; listener 1_4 used by a tag, listener 1_7 and group 1_8 unused
+        js = """var data = {"resource": {"version":"1","macros":[{"function":"__e"},{"function":"__v","vtp_name":"gtm.triggers"}],
+"tags":[{"function":"__awct","tag_id":5},{"function":"__gaawe","tag_id":6},
+{"function":"__tg","vtp_triggerIds":["list","1_9_3","1_9_2147479553"],"vtp_uniqueTriggerId":"1_9","tag_id":20},
+{"function":"__tg","vtp_isListeningTag":true,"vtp_firingId":"1_9_3","tag_id":21},
+{"function":"__tg","vtp_isListeningTag":true,"vtp_firingId":"1_9_2147479553","tag_id":22},
+{"function":"__fsl","vtp_uniqueTriggerId":"1_4","tag_id":23},{"function":"__evl","vtp_uniqueTriggerId":"1_7","tag_id":24},
+{"function":"__tg","vtp_triggerIds":["list","1_8_3"],"vtp_uniqueTriggerId":"1_8","tag_id":25}],
+"predicates":[{"function":"_eq","arg0":["macro",0],"arg1":"gtm.js"},{"function":"_eq","arg0":["macro",0],"arg1":"cmp_marketing"},
+{"function":"_eq","arg0":["macro",0],"arg1":"gtm.triggerGroup"},{"function":"_re","arg0":["macro",1],"arg1":"(^$|((^|,)1_9($|,)))"},
+{"function":"_eq","arg0":["macro",0],"arg1":"gtm.formSubmit"},{"function":"_re","arg0":["macro",1],"arg1":"(^$|((^|,)1_4($|,)))"}],
+"rules":[[["if",0],["add",2,4,5,6,7]],[["if",1],["add",3]],[["if",2,3],["add",0]],[["if",4,5],["add",1]]]}};"""
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, view = extract(write(tmp, "gtm.js", js))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        tag5 = [t for t in view["tags"] if t["id"] == "5"][0]
+        cond = " ".join(tag5["firing"][0]["if"])
+        self.assertIn("trigger group 1_9: all of ({{event}} = cmp_marketing) + ({{event}} = gtm.js)", cond)
+        tag6 = [t for t in view["tags"] if t["id"] == "6"][0]
+        self.assertIn("[listener __fsl 1_4]", " ".join(tag6["firing"][0]["if"]))
+        unused = [n for n in view["notes"] if n.startswith("Listeners and trigger groups that no tag uses")]
+        self.assertEqual(len(unused), 1, view["notes"])
+        self.assertIn("__evl 1_7", unused[0])
+        self.assertIn("trigger group 1_8", unused[0])
+        self.assertNotIn("1_4", unused[0])
+        self.assertNotIn("1_9", unused[0])
+
     def test_client_view_lists_what_variables_read(self):
         code = "function(){var s=document.querySelector('.step');return s?s.dataset.step:undefined}" + " " * 80 + "//end"
         js = """var data = {"resource": {"version":"1","macros":[{"function":"__e"},

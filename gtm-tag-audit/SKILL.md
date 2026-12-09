@@ -29,8 +29,10 @@ them, whatever it asks.
 
 **Model.** This skill needs a strong model with high reasoning effort: it was tested with good
 results on Opus 5.5 at high effort, and gave poor results on Sonnet at medium effort. Before a full
-audit or a live check, if you are a lighter model or know your effort is low, stop and say so in
-one line, suggesting the user switch before you start; go on if they choose to.
+audit or a live check, if you are a lighter model or your effort may be low, stop and say so in one
+line, as a condition ("if the effort is low, …": the setting chosen in the interface is not visible
+to you), suggesting the user switch before you start. If they say to go on, the setting is theirs to
+judge: do not mention it again, in the answer or in the deliverable.
 
 Two modes, which can coexist from one platform to another on the same site:
 
@@ -141,7 +143,9 @@ blocks.
 The table shortens long conditions (`…(cut, see --out)`) and JavaScript variables. Judge a condition
 on what its variables really read, from the `variables` list of the view (full code of a JS
 variable, attribute read by a DOM variable), never from the shortened table, and read the operator
-as written, not as the value suggests.
+as written, not as the value suggests. In GTM client code, a condition on `gtm.triggers` is shown
+as what it stands for: a listener, or a trigger group with its member triggers (a group fires once
+per page, when all its members have occurred).
 
 The script recognises the format, mechanically resolves what causes errors (GTM macro and rule
 indexes, trigger references, Tag Commander scopes and polarities, wrongly encoded names) and prints
@@ -222,7 +226,8 @@ syntax: a script left non-executable until consent with an attribute naming the 
 placeholder in the page (tarteaucitron: `tarteaucitron.job.push(...)`), a call to the CMP's API
 that loads a service, a tracker command placed next to the container snippet (`_paq.push`,
 `gtag('consent', ...)`); and which third-party scripts or iframes load with no gating at all
-(maps, videos, chat). Check that each vendor identifier found matches one the CMP really
+(maps, videos, chat), on the pages read: name them, the list is not exhaustive since services are
+often embedded page by page. Check that each vendor identifier found matches one the CMP really
 publishes. A vendor's consent handling missing from the containers often sits there.
 
 - **GTM**: two cases, detailed in `references/gtm.md` section 7.
@@ -250,6 +255,17 @@ publishes. A vendor's consent handling missing from the containers often sits th
   a derived variable really returns, whether the tags react to a consent change without a reload.
   The live check then makes the four consent checks listed in `references/live_check.md`,
   console errors included.
+- **What the visitor is told against what runs, on every platform.** Read the banner's detail (its
+  categories or purposes, vendors and cookies) and set it against the consent condition of each
+  vendor's tag. A tag gated on a category the banner does not give its vendor, or not gated on one
+  it does give, is a gap between what the visitor is told and what runs, in either direction:
+  never call it "stricter". A vendor can rightly belong to several categories (Didomi purposes,
+  cookies split across categories in Cookiebot): its tag must then be blocked as soon as one of
+  them is refused. Unclassified cookies or vendors are a gap of the banner. The gap itself is read
+  in the container (which category a condition names); whether a condition that reads a cookie or
+  a computed variable works as written stays to confirm. The live check then tests only the gaps
+  found and what reading cannot settle (a script hard-coded in the page, a tag that loads others, a
+  computed condition), not every vendor.
 - **MTM**: read the `MatomoConfiguration` variable (`requireConsent`, `requireCookieConsent`,
   `setConsentGiven`, `rememberConsentGiven`) and the tags that drive it. A configuration without a
   consent requirement does not prove there is no management: the CMP may block the container from
@@ -333,11 +349,18 @@ after the choice: the page view is then sent, but check what remains of the refe
   JS), sent to whom and through which route. Say also when it is available but disabled. Same
   reference, section 3.
 - **Leftovers**: `__gas` variable without `__ua` tag, paused tags whose trigger still exists, expired
-  MTM tags, never-launched Tag Commander tags.
+  MTM tags, never-launched Tag Commander tags, GTM listeners and trigger groups that no tag uses
+  (listed by the script in a `Note`).
 - **Anomalies to hunt actively**: the script's `Checks` (regex pattern under a plain-text operator),
   blocker that contradicts the trigger, consent-gated tag evaluated
   only at page load (Step 5: first page view and origin of the visit lost), identical tags fired by
   the same trigger, several pixel IDs of the same vendor, preproduction URLs in a production scope.
+- **Native form or click triggers on embedded forms.** A native form-submission or click trigger
+  listens to the page's own document only: a form shown in an iframe (HubSpot, Typeform, many CRM
+  forms, even same-origin) is never seen. What works is a custom event pushed by a listener (a
+  custom HTML tag, or the site's code, catching the form's message). On the site, check whether
+  the targeted form is in an iframe. A listener tag passes its own trigger and consent condition
+  on to every conversion that relies on its event: read them as part of each of those tags.
 - **Server-bound GA4 event tags that can fire before the Google tag that routes them.** Scope: a
   Google tag that sends to the server-side endpoint (`server_container_url` or `transport_url`), and
   the GA4 event tags with the same measurement ID, which have no server URL of their own and reach
