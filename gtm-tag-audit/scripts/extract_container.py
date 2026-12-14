@@ -698,7 +698,8 @@ def gtm_client(text, include_infra):
         row = {"platform": "GTM", "id": str(t.get("tag_id")), "index": j, "name": None, "type": f,
                "infrastructure": f in GTM_INFRA,
                "status": "paused" if f == "__paused" else "active",
-               "params": {k[4:]: short(_gtm_render(v, macros), 300) for k, v in t.items() if k.startswith("vtp_")},
+               "params": {k[4:]: (str(_gtm_render(v, macros)) if k == "vtp_html" else short(_gtm_render(v, macros), 300))
+                          for k, v in t.items() if k.startswith("vtp_")},  # custom HTML kept whole: it must be read in full
                "firing": firing[j], "blocking": blocking[j],
                "once": "once_per_load" if t.get("once_per_load") else ("once_per_event" if t.get("once_per_event") else "unlimited"),
                # native per-tag consent ("Additional consent checks"): list of required consent types
@@ -988,7 +989,7 @@ def _mtm_tag_row(t, name, trig_view):
         row["params"] = {k: short(p.get(k), 200) for k in keep if p.get(k) not in (None, "", [], False)}
     elif typ == "CustomHtml":
         html = p.get("customHtml", "")
-        row["params"] = {"htmlPosition": p.get("htmlPosition"), "html": short(html, 300)}
+        row["params"] = {"htmlPosition": p.get("htmlPosition"), "html": html}  # kept whole
         row["hosts"] = hosts_in(str(html))
     else:
         row["params"] = {k: short(v, 200) for k, v in p.items()}
@@ -1300,6 +1301,41 @@ def main():
         sys.exit("Recognised as %s (%s) but could not be read: %s. The file is probably truncated or incomplete: "
                  "ask for the complete file as an attachment." % (plat, src, e))
 
+    if kind == ("GTM", "client code"):  # conditions that are also true while a dataLayer variable is unset
+        try:
+            res = raw.get("resource", raw) if isinstance(raw, dict) else {}
+            macros, preds = res.get("macros", []), res.get("predicates", [])
+            unless_idx = set()
+            for rule in res.get("rules", []):
+                blocking = any(part and part[0] == "block" for part in rule)
+                for part in rule:
+                    if part and part[0] == "unless" and blocking:
+                        unless_idx.update(part[1:])
+            loose, loose_block = [], []
+            for i_pr, pr in enumerate(preds):
+                a0, a1 = pr.get("arg0"), pr.get("arg1")
+                if isinstance(a0, list) and len(a0) == 2 and a0[0] == "macro" and a0[1] < len(macros):
+                    m = macros[a0[1]]
+                    if m.get("function") == "__v" and not m.get("vtp_setDefaultValue") and (
+                            (pr.get("function") == "_re" and str(a1) in (".+", ".*", "^.+$", ".")) or
+                            (pr.get("function") == "_eq" and pr.get("negate") and a1 == "")):
+                        txt = "dataLayer %s %s %r" % (m.get("vtp_name"), "matches" if pr["function"] == "_re" else "does not equal", a1)
+                        (loose_block if i_pr in unless_idx else loose).append(txt)
+            if loose_block:
+                notes.append("Blocker exceptions also TRUE while the variable is unset (GTM compares it as the text 'undefined'), "
+                             "so the blocker lets the tag through before the variable is set, or if the CMP / utility tag that "
+                             "sets it never runs: %s. Likely a defect (SKILL.md, Step 6, family 4)." % "; ".join(sorted(set(loose_block))))
+            if loose:
+                notes.append("Firing conditions also TRUE while the variable is unset: %s. Usually harmless when the event that "
+                             "triggers them is the one that sets the variable; check it (references/gtm.md, Unset variables)."
+                             % "; ".join(sorted(set(loose))))
+        except Exception:
+            pass
+    old_didomi = sorted(set(re.findall(r"didomiVendors(?:Raw)?Consent(?:Unknown|Denied)?", text)))
+    if old_didomi:
+        notes.append("Didomi: the container reads %s, the deprecated format with prefixed vendor IDs (iab:, didomi:, c:) "
+                     "that change with the regulation applied to the visitor. Flag 'obsolete configuration (old variable), "
+                     "to check' and see SKILL.md, Step 6, family 1, and references/families.md (Didomi: obsolete variable)." % ", ".join(old_didomi))
     variables = meta.pop("_variables", [])
     server_side = meta.pop("_server_side", [])
     checks = meta.pop("_checks", None)  # None: no mechanical check written for this platform yet

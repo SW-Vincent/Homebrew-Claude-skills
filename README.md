@@ -27,20 +27,33 @@ To find the file: open the browser DevTools Network tab, reload the page and fil
 
 A workbook (**Summary** with verdicts and actions, **Findings**, **Tags**, **Consent**) and a short summary in the chat. Both follow the language of your conversation.
 
-⚠️ This is a static reading: confirm findings in each tool's Preview/Debug mode on the live site. Consent is often handled by the cookie banner rather than the tag manager, hence the asterisks in the workbook.
+⚠️ The container reading is static: what it cannot settle is marked "to confirm", with the test that settles it. Consent is often handled by the cookie banner rather than the tag manager, hence the asterisks in the workbook.
+
+### Live check: Chrome or Playwright
+
+After the container audit, Claude can check the live site. It asks which browser to use:
+
+- **Claude in Chrome**: your own browser, from your country, with your extensions and sign-ins. Simple to follow, but slower and limited to what the extension can read.
+- **Playwright** (headless browser in Claude's cloud workspace, needs network access to the site): full network capture (HAR, initiators, cookies set and sent), the cookie banner blocked on purpose, the visitor's country forced on the banner, vendor requests dropped during a test. The workspace's IP address may be abroad (often the US): Claude says when the banner or the tags may behave differently by country.
+
+Either way, a test that does not reach the intended state (a consent choice the banner did not apply) is marked invalid rather than read, and test hits sent to production are listed with their time so you can exclude them.
 
 ### Checks made for you
+
+The findings are grouped in six families, common cases first: the cookie banner is in place but consent is not applied (including when the banner fails to load, a test always made); Google Consent Mode, Basic or Advanced; tags scattered across tools and duplicates (a vendor loaded twice is "to fix", even when nothing is tracked twice); server-side tags that reach Google instead of the server; the scope of the consent variables sent to a server container; configuration errors the container proves on its own. In more detail:
 
 - A tag gated on consent but only evaluated at page load (page view, DOM ready...) is flagged: on the page where the visitor first accepts, it does not fire, so the first page view and the origin of the visit are lost.
 - A blocker that contradicts its own trigger, duplicates across tools, leftovers.
 - GTM Google tag settings and destination tags (October 2026 onwards): Consent Mode default, data transmission controls, events collected automatically, user-provided data, cross-domain, conversions defined in Google Ads (client code only).
 - Conditions that can never match as intended, such as a custom event `.*` with the "Use regex matching" box unchecked (GTM).
-- Findings proven by the container are told apart from those that depend on settings it does not show (vendor interface, banner, site markup): the latter come with the test that settles them, which Claude can run in your browser with Claude in Chrome if you agree.
-- Server-side tagging: are hits sent to a server endpoint, and which events and parameters (extra **Server-side** sheet). What the server then relays is not in the web container; part of it can be checked afterwards on the live site, with Claude in Chrome, since many server-side setups also leave vendor hits in the browser, sent by a web tag or returned by the server (incomplete by nature: a tag can be fully server-side; a simulated event is a real production hit, unless you accept that Claude drops the vendors' requests in the page during the test; forms are never submitted, since a real one would still reach the site's back office). The results go in the same workbook, with a **Live test** sheet: what left, step by step and per destination.
+- Findings proven by the container are told apart from those that depend on settings it does not show (vendor interface, banner, site markup): the latter come with the test that settles them, which Claude can run on the live site if you agree.
+- Server-side tagging: are hits sent to a server endpoint, and which events and parameters (extra **Server-side** sheet). What the server then relays is not in the web container; part of it can be checked afterwards on the live site, since many server-side setups also leave vendor hits in the browser, sent by a web tag or returned by the server (incomplete by nature: a tag can be fully server-side; a simulated event is a real production hit, unless you accept that Claude drops the vendors' requests in the page during the test; forms are never submitted, since a real one would still reach the site's back office). The results go in the same workbook, with a **Live test** sheet: what left, step by step and per destination.
 - User-provided data: enhanced conversions, advanced matching, with the fields sent and where they are read.
 - Consent templates that drive Google Consent Mode: each consent type must be tied to an identifier the banner really publishes, otherwise it stays denied whatever the visitor chooses.
 - What the cookie banner tells the visitor against what runs: each vendor's consent condition in the container is compared with the categories the banner gives it (a tag gated on another category, or missing one, in either direction; unclassified cookies). Live tests with a single category accepted then confirm only the gaps found, and show the Consent Mode behaviour that "accept all" cannot: Basic or Advanced is judged before the choice and after a refusal.
 - Native form or click triggers aimed at a form shown in an iframe, which they never see; and listener tags, whose own consent condition applies to every conversion that relies on them.
+- Server-side setups with a transport tag: it is not expected to be gated on consent, and one page view per newly accepted vendor is intended. What matters is which consent list each hit carries (the cumulative one, the one of the last update, or both) and what that implies on the server, which has no page scope.
+- A GTM variable that is not set is compared as the text "undefined": a condition such as "matches `.+`" then passes. Typical case: the banner is blocked, the consent variable is never set, and tags meant for the server send straight to Google.
 - On the live site, vendors loaded by another tool rather than by the containers (a marketing automation script loading ad pixels, for example).
 - Vendor consent modes besides Google's: Microsoft UET, Meta, Piano Analytics (hybrid measurement), TikTok, Pinterest.
 
@@ -51,6 +64,8 @@ python -m unittest discover -s tests/gtm-tag-audit
 ```
 
 The tests run both scripts on the anonymised example containers (`gtm-tag-audit/references/examples/`). Run them after any change to a script.
+
+`tests/gtm-tag-audit/scenarios/` holds end-to-end scenarios for a fresh conversation: each has an anonymised container (`input/`), the prompt to give (`prompt.md`), what the audit must and must not say (`expected.md`) and a `check.py` that reads the workbook produced. They cover a server-side transport tag sending one page view per vendor, and a consent setup sending only the update list or only the cumulative list.
 
 ## matomo-mcp
 

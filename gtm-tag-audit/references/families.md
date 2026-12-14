@@ -1,0 +1,192 @@
+# The six families: detail and rarer forms
+
+SKILL.md, Step 6 gives each family's question and its common forms. This file holds the detail and
+the rarer forms, under the same titles. A new case goes under the family whose question it answers.
+
+## 1. "A CMP is in place, so consent is handled": what really blocks each tag?
+
+### Consent identifiers: what reading settles, what the live check settles
+Settle from the container: the same vendor written two ways, an operator that cannot match
+(`equals` against a list), a consent condition only evaluated on events that happen before the
+CMP's update event (the condition stays frozen at its first value on that page). Leave to the live
+check, never stated as a fact: when the CMP pushes its events (on every page load, before any
+choice, only on a choice), whether each identifier is one the CMP really publishes (a typo such as a
+doubled letter only shows there), what a custom script or a derived variable really returns, whether
+the tags react to a consent change without a reload. The live check makes the consent checks listed
+in `live_check.md`, console errors included.
+
+### What the visitor is told against what runs
+The gap itself is read in the container (which category a condition names); whether a condition
+that reads a cookie or a computed variable works as written stays to confirm. The live check then
+tests only the gaps found and what reading cannot settle (a script hard-coded in the page, a tag
+that loads others, a computed condition), not every vendor. A tool run under a consent exemption
+(an audience measurement set up for the CNIL exemption, for example) needs no place in the banner,
+only in the privacy information: report it "to confirm" that its setup meets the exemption's
+conditions.
+
+### Didomi: obsolete variable
+A container (or a custom script, or the server's filters) that reads `didomiVendorsConsent`,
+`didomiVendorsRawConsent` or their variants, whose identifiers carry a prefix (`iab:`, `didomi:`,
+`c:`), uses the format Didomi documents as deprecated since it added non-GDPR regulations. The
+prefix, and for an IAB vendor the identifier itself, change with the regulation applied to the
+visitor (an IAB vendor is `iab:<number>` under GDPR and `c:<api-id>` under a US regulation), so a
+condition or a server filter can stop matching, without any error, for visitors of another region.
+Flag it as "obsolete configuration (old variable), to check" (verdict "to confirm"), even when
+every condition matches in the region tested, and test it in the regions that matter
+(`live_check.md`, country). Recommend `didomiVendorsEnabled` (unprefixed API IDs, identical across
+regulations; a vendor is listed only when it and all its required purposes are enabled), with the
+server's filters updated at the same time. With unprefixed IDs, "contains `google`" also matches
+`googleana-…`: match on the commas, for example the regex `(^|,)google(,|$)`. The extraction script
+flags the old variable in a `Note`.
+
+### First consented page view: tag gated on consent and evaluated only at page load
+Check it on every tag, on every platform. The pattern has two parts:
+1. **All** the tag's triggers are page-load moments, which happen once per page: GTM Page View
+   (`gtm.js`), DOM Ready (`gtm.dom`), Window Loaded (`gtm.load`), Initialization; MTM `PageView`,
+   `DomReady`, `WindowLoaded`; Tag Commander container load or DOM-ready listener.
+2. The tag is **gated on consent by a condition read at that moment**: a trigger condition, a
+   blocker or a scope that reads the CMP cookie or a consent variable, **or the native GTM per-tag
+   setting** "Require additional consent for tag to fire" (`consent_native` in the script output).
+   GTM checks that setting when the tag is triggered and does not replay the tag if consent comes
+   later on the same page. It applies to any tag tied to a Consent Mode state that way.
+
+Why it fails: on the page where the visitor answers the banner for the first time, the page-load
+moment has already gone by without consent, so the tag did not fire. Giving consent does not replay
+a page view: the tag stays silent until the next page. The first page view is lost, and with it the
+origin of the visit (referrer, UTM parameters, click IDs such as gclid or fbclid), although the
+visitor consented. A visit that consents and views a single page is never measured; the loss weighs
+most on acquisition data.
+
+Neighbouring cases:
+- **Not an anomaly**: the tag also has a trigger on the event the CMP emits at the choice (dataLayer
+  event, `tC.event.<cmp>` handler) with the same consent condition.
+- **Google tags.** A Google tag with no consent condition at all is outside the pattern: Consent
+  Mode itself adapts the tag (Advanced). A Google tag that is gated on consent and only fires at page
+  load is the anomaly like any other tag: Consent Mode does not replay it. That is the usual defect
+  of a Basic implementation.
+- **Matomo with `requireConsent`**: a point of attention, not an anomaly. The page view is held and
+  sent once `setConsentGiven` is called, so nothing is lost provided consent can be given later on
+  the same page. Check which tag calls `setConsentGiven` and on what: it must be triggered by the
+  CMP's choice event; if that tag is itself only evaluated at page load, the pattern applies to it.
+
+What to write: `ANOMALY` in the tag's Notes, and one finding listing the tags concerned, what is lost
+and the fix: a trigger on the CMP's consent event, with the same consent condition and a
+once-per-page limit. Test: fresh session, land on a URL with UTM parameters, accept the banner and
+watch whether the tag's request leaves without any navigation. Some CMPs reload the page after the
+choice: the page view is then sent, but check what remains of the referrer.
+
+### Rarer forms
+- The CMP loads the tags itself (tarteaucitron's basic setup, a CMP template that injects scripts):
+  the consent logic is in the CMP's configuration, not in the tag manager; read it there.
+- A consent condition that reads a cookie: it is evaluated when the tag is triggered and may not
+  reflect a choice made on the same page.
+
+## 2. Google Consent Mode: Advanced or Basic, was the question asked?
+
+### GTM: the two cases (detail in `gtm.md` section 7)
+- Consent Mode signals present in the container: verdict Basic, Advanced or Mixed, with proof. A
+  default in the Google tag settings counts like a default tag; say which one is used.
+- No signal (Consent Mode probably handled by the CMP): two scenarios to state, with asterisk.
+  Google tags not subject to consent: consent management defect OR Consent Mode Basic. Google tags
+  subject to consent: consent handled the old way OR Consent Mode Advanced.
+- Server-side detected: not determinable from the client container*.
+
+### CMP template mapping
+A CMP template that drives Consent Mode holds a mapping: each Google consent type (`ad_storage`,
+`analytics_storage`, `ad_user_data`, `ad_personalization`...) is tied to a CMP vendor, category or
+purpose, in the tag's parameters or in the template code. Read it and check each identifier is one
+the CMP really publishes, and fits the type's purpose. A type tied to an identifier the CMP does not
+publish (or to nothing) stays denied whatever the visitor chooses: name the tags that depend on it
+(GA4, Clarity, Google Ads features...).
+
+### Other vendors' consent modes
+Microsoft Advertising (UET consent mode), Meta (`fbq('consent', ...)`, Limited Data Use), Piano
+Analytics (opt-in / essential / opt-out modes, the "hybrid measurement"), TikTok, Pinterest, Clarity
+have their own consent API, where the tag stays loaded and the vendor adapts. For each tag of these
+vendors, on every platform, say whether such a mode is used (`signals.consent_api`), its default
+state, and which tag updates it on which trigger: one row per vendor in the Consent sheet.
+Signatures, states and what to check: `server_side_user_data_consent_apis.md` section 4.
+
+## 3. Scattered tags and duplicates
+
+### Rarer forms
+- A vendor's tag loaded by a chat or CMS plugin rather than the tag manager.
+- Universal Analytics leftovers that still load `analytics.js` before consent and, through the
+  property's connected site tags, a GA4 ID that appears nowhere in the container: look for it on the
+  live site; the verdict stays "to watch" until the user says the tags are not wanted. Also a `__gas`
+  variable without `__ua` tag.
+
+## 4. Server-side: tags that reach Google (or a vendor) instead of the server
+
+### Server-bound GA4 event tags that can fire before the Google tag that routes them
+Scope: a Google tag that sends to the server-side endpoint (`server_container_url` or
+`transport_url`), and the GA4 event tags with the same measurement ID, which have no server URL of
+their own and reach the endpoint only by inheriting that Google tag's configuration, so only if it
+has already fired on the page. Compare the triggers and conditions of each such event tag with that
+Google tag's. The event can fire first when it fires on an earlier trigger than the Google tag (Page
+View against DOM Ready, Window Loaded, a consent event or a custom script; a dataLayer event pushed
+above the container snippet, processed before even the Page View trigger); when the Google tag has a
+condition, a blocker or a consent setting the event tag lacks (some pages, refused consent); when no
+tag sequencing orders them; when the event tag's condition reads a variable that a utility tag sets,
+at a time that variable can still be unset (before the utility tag runs, or never, if the CMP it
+waits for is blocked by the visitor). The event then goes client-side, straight to Google Analytics.
+`ANOMALY` when the container alone shows the event can fire first, point to confirm otherwise;
+method and test in `server_side_user_data_consent_apis.md` section 2.
+
+### Unset variables
+GTM compares an unset Data Layer variable as the text "undefined": "matches RegEx `.+`", "does not
+equal ''" or "contains" a letter of "undefined" are true for it (`gtm.md`, Unset variables). Fix: a
+default value (empty) on the variable, or a condition that excludes `undefined`.
+
+## 5. Server-side: variable scope
+
+### The two consent lists
+A common pattern carries two consent lists, each answering its own need:
+- **an update list** (only the vendors added by the latest change). The server has no page scope:
+  it cannot know which vendors already got this page's view. When the page view is re-sent after
+  each new consent, the update list tells it which vendors are new, so none receives the same page
+  view twice;
+- **a cumulative list** (every vendor accepted so far on the page): the visitor's full consent at the
+  time of the hit, which the server needs to decide any event or conversion.
+An event carries both, with their current values: no ambiguity. With one list missing, the need it
+answers is not met, and that is a finding ("to confirm", with the reason): with the cumulative list
+alone, each re-sent page view looks the same to the server for vendors that already had it, and page
+views can be duplicated; with the update list alone, an event or conversion carries only the latest
+change, not the full consent at that time. How the server uses the parameters is not visible: write
+the client-side content as established and the server-side use as likely. A behaviour that still
+looks ambiguous after this reading is a lead for the live check: change the consent several times on
+the same page and check that no vendor receives the same page view twice (`live_check.md`, step 3).
+
+### Several page views per page can be intended
+A custom script may re-send the page view each time new vendors are accepted on the page, with the
+list of newly accepted vendors as a parameter, so that the server forwards one page view to each
+newly consented vendor. Before calling it a duplicate, read the custom HTML that triggers it: if its
+intent is this per-vendor routing, it is not a defect; at most "to confirm" that no destination
+receives the same page view twice (server preview).
+
+### A page reload triggered by a utility tag
+A reload on a consent withdrawal is a real page load: the new page view it sends is not a duplicate
+in itself. Read the code that triggers it and check three things, in the container then in the live
+check: it fires only on the intended change (a withdrawal, not every consent change, not before any
+choice); it cannot loop (the reload brings the CMP and the script back: one reload per withdrawal at
+most); the new page view carries only the vendors still accepted. If all three hold, describe it as
+consistent, without a finding. If one fails, it is a finding, "to fix" when the container or a test
+proves it. Side effects outside the consent logic are "to watch", not hidden: an extra page view in
+tools that do not depend on the consent change (a measurement exempted from consent, for example), a
+form being filled in lost by the reload.
+
+## 6. Configuration errors the container proves
+
+### Native form or click triggers on embedded forms
+A native form-submission or click trigger listens to the page's own document only: a form shown in
+an iframe (HubSpot, Typeform, many CRM forms, even same-origin) is never seen. What works is a custom
+event pushed by a listener (a custom HTML tag, or the site's code, catching the form's message). On
+the site, check whether the targeted form is in an iframe. A listener tag passes its own trigger and
+consent condition on to every conversion that relies on its event: read them as part of each of
+those tags.
+
+### Conditions that look impossible
+A condition on a variable that reads the page (JavaScript, DOM element, cookie) depends on the site:
+its result is never proven by the container, even when the code looks as if it can never match; a
+variable reading an unusual attribute may be specific to the client's environment. Write it "to
+confirm", not `ANOMALY`.

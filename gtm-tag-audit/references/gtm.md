@@ -110,10 +110,20 @@ as marketing consent is not there.
 - `runtime`: sandboxed code of the templates (hard-coded strings, domains).
 - `security_groups`: which functions are "customScripts" (`__html`, `__jsm`) and which are Google's.
 
+### Unset variables in conditions
+A Data Layer variable with no default value that is not set yet is compared as the text
+"undefined" in trigger and blocker conditions: "matches RegEx `.+`", "does not equal ''" or
+"contains" a letter of "undefined" are true for it. A condition meant as "the variable has a value"
+is therefore also true while it is unset. Check what the variable holds at each event that can
+fire the tag, including when the CMP or the utility tag that sets it never runs (blocked by the
+visitor). Fix: a default value (empty) on the variable, or a condition that excludes
+`undefined`. The extraction script lists such conditions in a `Note`.
+
 ### Paused tags in the client code
 A tag paused in the interface appears as `__paused`, with only `vtp_originalTagType` (original
-type). Its configuration is lost: the audit can only list its existence, ID and original type.
-Behaviour described from an earlier case, not present in the September 2026 examples.
+type). Its parameters (`vtp_*`) are lost, but its firing and blocking **rules** stay in the client
+code: the script shows its triggers and blockers, consent conditions included. Read them (a paused
+tag gated on an identifier the CMP does not publish is still worth reporting).
 
 ## 3. Interface export
 
@@ -177,7 +187,7 @@ List of the custom templates of the container: `templateId`, `name` (readable na
 | `blockingTriggerId` | `block` clause of the rules |
 | filter with `negate: true` | predicate placed in `unless` |
 | `tagFiringOption: ONCE_PER_LOAD` / `ONCE_PER_EVENT` | `once_per_load` / `once_per_event` |
-| `paused: true` | `function: __paused` (configuration lost) |
+| `paused: true` | `function: __paused` (parameters lost, rules kept) |
 | `name` of the tag, trigger, variable | absent |
 | trigger type | deduced from the event tested: `gtm.js` (page view), `gtm.dom` (DOM ready), `gtm.load` (window loaded), `gtm.init_consent` (consent initialization), `gtm.click`, `gtm.linkClick`, `gtm.historyChange`, or a dataLayer event |
 | infrastructure tags `__tg`, `__hl`, `__lcl`, `__cl` | absent |
@@ -197,7 +207,7 @@ sources once infrastructure tags are excluded.
 | `__sp` / `sp` | Google Ads, remarketing | Google Ads |
 | `__gclidw` / `gclidw` | Conversion Linker | Google Ads infrastructure (shown as Legacy in the tag picker since GTM's move to destination tags, October 2026: see below) |
 | `__flc` `__fls` | Floodlight counter / sales | Display, Campaign Manager 360 |
-| `__ua` / `ua` | Universal Analytics | obsolete since July 2023 |
+| `__ua` / `ua` | Universal Analytics | data no longer processed: standard properties since July 2023, 360 since July 2024 |
 | `__paused` | paused tag | original type only |
 | `__cvt_<id>` / `cvt_<id>` | custom template | to determine, see section 6 |
 
