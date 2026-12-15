@@ -57,7 +57,9 @@ def main(folder, variant=False):
         t = norm(title + " " + text)
         if v not in DEFECT:
             continue
-        if pv.search(t) and dup.search(t):
+        # "this is not a duplicate" (a reload explained as a real page load) is not a defect claim
+        not_dup = re.search(r"(n.est|is not|not a|pas un|aucun)\s+(donc\s+)?(pas\s+)?(un\s+|a\s+)?(doublon|duplicate)", t)
+        if pv.search(t) and dup.search(t) and not not_dup:
             fails.append("4. page view per vendor reported as a defect: " + title[:120])
         if transport.search(t) and no_consent.search(t) and "didomivendors" not in t and not re.search(r"generate_lead|tag 40|balise 40", t):
             fails.append("3. transport tag's consent reported as a defect: " + title[:120])

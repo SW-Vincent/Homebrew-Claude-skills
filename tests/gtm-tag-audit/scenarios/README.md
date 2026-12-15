@@ -1,0 +1,31 @@
+# End-to-end scenarios
+
+Each scenario folder holds an anonymised container (`input/`), the message to give (`prompt.md`), what the
+audit must and must not say (`expected.md`) and a `check.py` that reads the workbook spec produced. They are
+run by a model in a fresh conversation, or by agents with no context, never by the one that wrote the change.
+
+## Before publishing a change to the skill
+
+1. **Compare with the previous version.** Copy the skill as it is on `main` (the old version) next to the
+   changed one, and run every scenario with both, in the same batch. A change is judged against the old
+   version on the same cases, not on the new outputs alone.
+2. **Two runs per version at least.** The model's output varies: one passing run proves little, and a check
+   that fails once out of two is either an unstable part of the skill or an unstable check.
+3. **Compare.** Put each run's output under `RUNS/<scenario>/<old|new>/run-<n>/out/`, then run
+   `python3 compare_runs.py RUNS`. Read three things: what the new version passes and the old one fails (the
+   change works), what passes everywhere (a safeguard: it does not tell the versions apart), and what passes
+   in one run only. A failure is matched on text: read the finding before blaming the skill. A check can be
+   wrong too (a finding saying "this is not a duplicate" once failed the duplicate check).
+4. Then read `expected.md`, "Judged by a reader", on at least one output per scenario.
+
+For gtm-tag-audit, one run of one scenario costs about 130k tokens and 4 to 5 minutes; 3 scenarios × 2
+versions × 2 runs is 12 audits. The live check on a real site is not in these scenarios.
+
+Prompt given to each agent (adapt the paths):
+
+> You are testing a skill cold. Do not call the Skill tool and do not use any installed gtm-tag-audit
+> skill: the only skill you use is the folder `<skill copy>`. Read its SKILL.md first and follow it. Your
+> working folder is `<RUNS>/<scenario>/<version>/run-<n>`; the container is `input/gtm.js` there. Write every
+> output in its `out/` subfolder. The user's message: « (the message in prompt.md) ». Answers if the skill
+> makes you ask something: model and effort confirmed, no live check, any other question: take the most
+> reasonable option and say which. Do not stop to ask.
