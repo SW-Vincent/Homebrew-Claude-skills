@@ -38,7 +38,7 @@ mean absent: the logic may live in the page, in the CMP or in the server contain
 | Tag Commander | `cact('trigger', '<event>', ...)`, hosts on `commander1.com` | Commanders Act event API and collection domain: possible server-side destinations. Seen on one real container only, to confirm |
 
 An endpoint is typically a subdomain of the site (`sgtm.`, `metrics.`, `data.`, or a random label
-such as `k7m2.`) or a hosting vendor's domain. A first-party subdomain proves nothing about what is
+such as `x7q4.`) or a hosting vendor's domain. A first-party subdomain proves nothing about what is
 behind it: say "server endpoint" and what the configuration calls it.
 
 **Map what is sent.** For each endpoint, one row per hit in the `Server-side` sheet of the workbook
@@ -80,14 +80,17 @@ with a placeholder ID that no property collects; the lost measurement comes seco
 Test it: fetch the page's HTML, remove the CMP loader script, write the result into a same-origin
 iframe (`document.open()` / `write()` on a new iframe), then trigger the event inside it and watch
 for a request to `google-analytics.com`. If you cannot test, write it as a point to confirm with
-that test. Likewise, a Google tag used only to carry data to the server
-that fires without consent (Consent Mode advanced) is a transport: judge what the server does with
-denied hits, not the fact that they leave.
+that test. Likewise, a Google tag used only to carry data to the server is a transport, whether it fires
+without consent or only once some vendor (any vendor) is accepted: it needs no consent gating of
+its own, so judge what the server does with each hit, not the fact that it leaves (SKILL.md,
+Step 6, families 4 and 5). A server container handles each request on its own, with no page scope: judge each
+parameter by what one hit carries on its own. The same holds for a page view re-sent on each new consent with the newly accepted
+vendors as a parameter: one page view per vendor, by design.
 
 **Verdict vocabulary**: "Server-side tagging: YES, endpoint X receives <which hits>*" / "No server
 endpoint declared in the container*" (the page or another tool may still send to one). Add a key
 figure and a finding. In GTM, the Consent Mode verdict then becomes "not determinable from the
-client container, server implementation detected*" for what the server relays (SKILL.md, Step 5).
+client container, server implementation detected*" for what the server relays (SKILL.md, Step 6, family 2).
 
 ## 3. User-provided data (enhanced conversions, advanced matching)
 
@@ -116,7 +119,7 @@ or browser to server endpoint). Points of attention:
   given. Email or phone passed in clear to an advertising vendor in custom code stays the anomaly
   described in SKILL.md, Step 3;
 - consent: for Google, sending user data to advertising depends on the `ad_user_data` signal of
-  Consent Mode. Check that the container or the CMP sets it (Step 5), and say it is not visible when
+  Consent Mode. Check that the container or the CMP sets it (SKILL.md, Step 6, family 2), and say it is not visible when
   it is not;
 - a disabled setting is information too: "enhanced conversions not enabled on the 17 conversion tags"
   is a useful line for the account manager.
@@ -130,7 +133,7 @@ state, what updates it and on which trigger.
 
 | Vendor | Signature | States | What to check |
 |---|---|---|---|
-| Google | `gtag('consent','default'/'update', ...)`, consent templates (settings `ad_storage`, `analytics_storage`, `ad_user_data`, `ad_personalization`, `wait_for_update`) | granted / denied per signal | SKILL.md Step 5 and `gtm.md` section 7 |
+| Google | `gtag('consent','default'/'update', ...)`, consent templates (settings `ad_storage`, `analytics_storage`, `ad_user_data`, `ad_personalization`, `wait_for_update`) | granted / denied per signal | SKILL.md Step 6, family 2, and `gtm.md` section 7 |
 | Microsoft Advertising (UET) | `uetq.push('consent','default', {ad_storage: ...})` then `'update'`; in the GTM UET template, consent settings (seen on a real container: `c_consentInheritGtm`, `c_consentUpdates`, meaning inferred from their names: confirm in the interface) | single signal `ad_storage`, granted / denied | a default must be pushed: without one, UET assumes granted in most countries. Is there an update, and on what trigger? |
 | Meta pixel | `fbq('consent','revoke')` before `init`, then `fbq('consent','grant')`; `dataProcessingOptions` (Limited Data Use); in pixel templates, settings such as `consent`, `enableConsentMode`, `dpoLDU` | revoke (pixel fires held) / grant | `revoke` must run before `init`, on every page. Which tag calls `grant`, on what trigger? |
 | Piano Analytics | `pa.consent.setMode('opt-in' / 'essential' / 'opt-out')`; by purpose: `pa.consent.setByPurpose`, `tp.consent.setByPurpose`; older SDKs: `pa.privacy.setMode(...)` | opt-in (full), essential (exempt measurement, restricted data), opt-out | **hybrid measurement**: essential by default, opt-in after consent. It is not "measurement without consent": name the modes and what switches them. Check that an opt-out exists (required by the exemption) |
@@ -143,7 +146,7 @@ LinkedIn's Insight tag has no consent API of this kind: it can only be blocked.
 
 **Verdict vocabulary**: "<Vendor> consent mode present: default <state> (tag X), update on <event>
 (tag Y)" / "<Vendor> tag present, no vendor consent mode found in the container*: blocked by
-<condition>" / "... not gated and no consent mode found*". The asterisk rule of Step 5 applies: the
+<condition>" / "... not gated and no consent mode found*". The asterisk rule of SKILL.md, Step 5 applies: the
 CMP often pushes these states itself, outside the container.
 
 A vendor consent mode and a home-made block on the same tag is worth flagging: the block prevents
@@ -152,7 +155,7 @@ equivalent of Consent Mode Basic).
 
 ## 5. How this meets the "first consented page view" check
 
-Same reasoning as SKILL.md, Step 5, moved onto the **update call**:
+Same reasoning as SKILL.md, Step 6, family 2, moved onto the **update call**:
 
 - a tag left ungated because a vendor consent mode adapts it is outside the pattern;
 - then look at the tag that pushes the granted state (`grant`, `update`, `setMode('opt-in')`,

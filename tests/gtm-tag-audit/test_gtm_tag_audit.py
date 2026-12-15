@@ -495,7 +495,8 @@ class Workbook(unittest.TestCase):
         self.spec["constats"] = self.spec.pop("findings")
         build_audit_xlsx.build_workbook(self.spec, self.out)
         ws = openpyxl.load_workbook(self.out)["Findings"]
-        self.assertTrue(any("ANOMALY 3" in str(c.value) for row in ws.iter_rows() for c in row))
+        third = self.spec["constats"][2]["title"]  # the example titles changed; the key's support is what is tested
+        self.assertTrue(any(third in str(c.value) for row in ws.iter_rows() for c in row))
 
     def test_text_starting_with_equals_stays_text(self):
         self.spec["tags"][0]["trigger"] = "= purchase (dataLayer event)"

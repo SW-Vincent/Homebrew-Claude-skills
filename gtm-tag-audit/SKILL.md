@@ -58,14 +58,15 @@ does not tell you whether a pre-audit or a full audit is expected. Several tools
 
 ## Step 1. Get the sources
 
-**Always get the container as an attached file.** Why: these files weigh 250 to 500 KB, which is
-hundreds of thousands of tokens of minified code. Anything that enters the conversation as text
-(pasted in chat, or read from a URL by a web reading tool) goes through the context window: it can
-be truncated without warning, it uses up most of the window, and the script cannot process it. An
-attached file is stored on disk: `extract_container.py` reads it in full from there and only its
-short summary reaches the context. Work from the file on disk (the environment's uploads folder,
-`/mnt/user-data/uploads/` on claude.ai), even if the platform also displays part of its text inline,
-and never rely on that inline text.
+**Always work from the container as a file on disk, never as text in the conversation.** Why:
+these files weigh 250 to 500 KB, which is hundreds of thousands of tokens of minified code. Anything
+that enters the conversation as text (pasted in chat, or read from a URL by a web reading tool) goes
+through the context window: it can be truncated without warning, it uses up most of the window, and
+the script cannot process it. A file on disk, attached by the user or downloaded straight to disk
+(below), is read in full by `extract_container.py` and only its short summary reaches the context.
+Work from that file (for an attachment, the environment's uploads folder, `/mnt/user-data/uploads/`
+on claude.ai), even if the platform also displays part of its text inline, and never rely on that
+inline text.
 
 Where to find the files:
 
@@ -104,6 +105,14 @@ text in the conversation. Two routes, in this order:
    gave: check that it is complete (balanced braces, proper end of file) and state in the source
    limits that it was read that way and may be partial.
 
+**A container loaded from the client's own domain** (the snippet's `j.src` points to another host
+than `www.googletagmanager.com`, often a server-side hosting loader): audit the file the page really
+loads, from that domain, and compare its version with Google's `gtm.js?id=` file. The two can
+differ slightly (the server may inject data such as a geolocation block) without changing the
+configuration (a geolocation block injected by the server reflects the request that fetched the
+file, not necessarily the visitor). Such a loader often takes other parameters than `?id=` (`?awl=`,
+a random path). Say in the source limits which file was read.
+
 When several sources describe the same container (client code + export), first check that the
 version is identical (`resource.version` / `containerVersionId` for GTM, `revision` for MTM).
 
@@ -111,9 +120,9 @@ version is identical (`resource.version` / `containerVersionId` for GTM, `revisi
 
 ```
 python scripts/extract_container.py <file> --table              # one line per tag
-python scripts/extract_container.py <file> --out /tmp/view.json # full view
+python scripts/extract_container.py <file> --out view.json      # full view (in your working folder)
 python scripts/extract_container.py <file> --all                # includes GTM infrastructure tags
-python scripts/extract_container.py <file> --raw /tmp/raw.json  # raw object, to read a custom HTML
+python scripts/extract_container.py <file> --raw raw.json       # raw object, to read a custom HTML
                                                                 # or a JS variable in full
 ```
 
@@ -182,7 +191,10 @@ client code did not show (paused tags, native consent).
   `destinationId` prefix; with one, a paused or missing Conversion Linker is not a gap.
 - **Custom HTML and custom JavaScript**: read every one in full, "utility" ones included, and
   describe what it does (what it reads, what it pushes or changes, whom it calls). Never name it
-  from a guess: a helper script can be the consent logic of the whole container.
+  from a guess: a helper script can be the consent logic of the whole container. A utility tag
+  often governs other tags: trace every tag that depends on it (a trigger on an event it pushes, a
+  condition, blocker or parameter reading a variable it sets) and work out the values it produces
+  at each firing, so that those tags are judged on what they really receive.
 - **Technical type**: GTM the function (`awct`, `cvt_...`), MTM the type (`Matomo (event)`,
   `CustomHtml`), Tag Commander the template (`Template 2652`) with its nature if you know it.
 
@@ -207,191 +219,198 @@ Fixed vocabulary of the `Status` column: `Active`, `Active (scheduled)`, `Inacti
 **Systematic check**: a tag can be added by one trigger and blocked by another, and **blocking
 always wins**. Spot tags whose blocker overlaps their own trigger: in practice they never fire.
 Also spot tags that fire specifically in the absence of consent, and tags gated on consent that are
-only evaluated at page load (Step 5, "First consented page view").
+only evaluated at page load (Step 6, family 1, "First consented page view lost").
 
-## Step 5. Consent, platform by platform
+## Step 5. Map every destination, and read consent per platform
 
-The mechanism differs from one tool to another: describe it **per platform**, do not merge.
+**Always answer these three questions**, even to conclude "none":
+- **Real GA4 or imitated payload.** A real GA4 is a Google tag whose measurement ID starts with
+  `G-`. A payload "in GA4 format" sent by an HTML tag or a server to a domain that is neither
+  `google-analytics.com`, nor `analytics.google.com`, nor a server container of the client, is not
+  GA4. Always settle it, even to conclude "no GA4 in this container".
+- **Server-side tagging.** Are hits sent to a server-side tagging endpoint
+  (`server_container_url`, `transport_url`, a first-party collection domain, a data tag)? If yes,
+  **map what is sent to it**: one row per hit in the `Server-side` sheet (event, parameters and
+  what each reads, user-provided data), a key figure and a finding. What the server then relays,
+  and under which consent, is not visible from the web container: write it, with the asterisk, and
+  say what would settle it. If no, write "no server endpoint declared in the container*".
+  Signatures and mapping: `references/server_side_user_data_consent_apis.md` section 2.
+  Distinguish a server container from a self-hosted analytics server (Matomo, Piwik PRO...).
+- **User-provided data** (Google enhanced conversions, Meta advanced matching, UET enhanced
+  conversions...): for each tag concerned, which fields, read from where (dataLayer, DOM field,
+  JS), sent to whom and through which route. Say also when it is available but disabled. Same
+  reference, section 3.
 
-**Rule of caution.** Consent (and Google Consent Mode) is very often handled by the cookie banner
-(CMP), upstream of or next to the tag manager. What the container does not show therefore does not
-prove that it does not exist. Any verdict that rests on the absence of a mechanism in the container
-carries an **asterisk (`*`)** and the alert "to confirm with a real test": without a test (network
-requests before and after the choice in the banner), the possible scenarios cannot be told apart.
-Never write "not implemented" on that basis alone. When you can open the site, also read the
-page source (the HTML the server returns, before any script runs). Identify the CMP (its script,
-its global object, its cookie), then ask which elements of the page depend on it, whatever its
-syntax: a script left non-executable until consent with an attribute naming the vendor (Didomi:
-`type="didomi/javascript"` with `data-vendor`), services declared to the CMP in JavaScript with a
-placeholder in the page (tarteaucitron: `tarteaucitron.job.push(...)`), a call to the CMP's API
-that loads a service, a tracker command placed next to the container snippet (`_paq.push`,
-`gtag('consent', ...)`); and which third-party scripts or iframes load with no gating at all
-(maps, videos, chat), on the pages read: name them, the list is not exhaustive since services are
-often embedded page by page. Check that each vendor identifier found matches one the CMP really
-publishes. A vendor's consent handling missing from the containers often sits there.
-
-- **GTM**: two cases, detailed in `references/gtm.md` section 7.
-  - Consent Mode signals present in the container: verdict Basic, Advanced or Mixed, with proof.
-    A default in the Google tag settings counts like a default tag; say which one is used.
-  - No signal (Consent Mode probably handled by the CMP): two scenarios to state, with asterisk.
-    Google tags not subject to consent: consent management defect OR Consent Mode Basic. Google
-    tags subject to consent: consent handled the old way OR Consent Mode Advanced.
-  - Server-side detected: not determinable from the client container*.
-  - A CMP template that drives Consent Mode holds a mapping: each Google consent type
-    (`ad_storage`, `analytics_storage`, `ad_user_data`, `ad_personalization`...) is tied to a CMP
-    vendor, category or purpose, in the tag's parameters or in the template code. Read it and
-    check each identifier is one the CMP really publishes, and fits the type's purpose. A type tied
-    to an identifier the CMP does not publish (or to nothing) stays denied whatever the visitor
-    chooses: name the tags that depend on it (GA4, Clarity, Google Ads features...).
-- **Consent identifiers, on every platform.** List every consent identifier the container uses
-  (vendor, category or purpose names, consent states), with where it appears (trigger, blocker,
-  template mapping, custom HTML, JavaScript variable) and the operator that reads it. What the
-  container proves alone, settle it now: the same vendor written two ways, an operator that cannot
-  match (`equals` against a list), a consent condition only evaluated on events that happen before
-  the CMP's update event (the condition stays frozen at its first value on that page). What it
-  cannot settle goes to the live check, never stated as a fact: when the CMP pushes its events
-  (on every page load, before any choice, only on a choice), whether each identifier is one the
-  CMP really publishes (a typo such as a doubled letter only shows there), what a custom script or
-  a derived variable really returns, whether the tags react to a consent change without a reload.
-  The live check then makes the four consent checks listed in `references/live_check.md`,
-  console errors included.
-- **What the visitor is told against what runs, on every platform.** Read the banner's detail (its
-  categories or purposes, vendors and cookies) and set it against the consent condition of each
-  vendor's tag. A tag gated on a category the banner does not give its vendor, or not gated on one
-  it does give, is a gap between what the visitor is told and what runs, in either direction:
-  never call it "stricter". A vendor can rightly belong to several categories (Didomi purposes,
-  cookies split across categories in Cookiebot): its tag must then be blocked as soon as one of
-  them is refused. Unclassified cookies or vendors are a gap of the banner. The gap itself is read
-  in the container (which category a condition names); whether a condition that reads a cookie or
-  a computed variable works as written stays to confirm. The live check then tests only the gaps
-  found and what reading cannot settle (a script hard-coded in the page, a tag that loads others, a
-  computed condition), not every vendor.
+**Read consent per platform.** The mechanism differs from one tool to another: describe it per
+platform, do not merge. State for each one whether blocking goes through a native setting of the
+tool or through home-made logic re-reading the CMP (more fragile, to flag).
+- **GTM**: Consent Mode signals and tag conditions, detailed in `references/gtm.md` section 7
+  (family 2 below).
 - **MTM**: read the `MatomoConfiguration` variable (`requireConsent`, `requireCookieConsent`,
   `setConsentGiven`, `rememberConsentGiven`) and the tags that drive it. A configuration without a
   consent requirement does not prove there is no management: the CMP may block the container from
   loading (asterisk). See `references/matomo_tag_manager.md` section 6.
 - **Tag Commander**: per-tag consent is not in the client code. Write "not determinable from the
   client code*" and say how to settle it. See `references/tag_commander.md` section 6.
+- **The page itself.** Consent (and Google Consent Mode) is very often handled by the CMP, upstream
+  of or next to the tag manager. When you can open the site, read the page source (the HTML the
+  server returns, before any script runs): identify the CMP (script, global object, cookie), then
+  which elements of the page depend on it, whatever their syntax (a script left non-executable
+  until consent, such as Didomi's `type="didomi/javascript"` with `data-vendor`; services declared
+  to the CMP in JavaScript, such as `tarteaucitron.job.push(...)`; a tracker command next to the
+  container snippet), and which third-party scripts or iframes load with no gating at all (maps,
+  videos, chat), on the pages read: the list is not exhaustive.
 
-State for each platform whether blocking goes through a native setting of the tool or through home-made
-logic re-reading the CMP cookie (more fragile, to flag).
+**Rule of caution.** What the container does not show does not prove that it does not exist. Any
+verdict that rests on the absence of a mechanism in the container carries an **asterisk (`*`)** and
+the alert "to confirm with a real test": without a test (network requests before and after the
+choice in the banner), the possible scenarios cannot be told apart. Never write "not implemented"
+on that basis alone.
 
-**Consent modes of other vendors.** Google is not the only one: Microsoft Advertising (UET consent
-mode), Meta (`fbq('consent', ...)`, Limited Data Use), Piano Analytics (opt-in / essential / opt-out
-modes, the "hybrid measurement"), TikTok, Pinterest, Clarity have their own consent API, where the
-tag stays loaded and the vendor adapts. For each tag of these vendors, on every platform, say
-whether such a mode is used (`signals.consent_api`), its default state, and which tag updates it on
-which trigger: one row per vendor in the Consent sheet. Signatures, states and what to check:
-`references/server_side_user_data_consent_apis.md` section 4. A Piano tag in essential mode is not
-"measurement without consent": name the modes.
+## Step 6. What to look for: six families
 
-### First consented page view: tag gated on consent and evaluated only at page load
+These are the problems met most often in real audits. Each family is a question; its forms vary a
+lot technically, so recognise a new case by the question it answers, not by its mechanics. For each
+family: the common forms here, the rarer ones in `references/families.md` under the same title,
+and how to detect them (reading the container, then the live check). Go through all six on every
+audit.
 
-Check it on every tag, on every platform. The pattern has two parts:
+### 1. "A CMP is in place, so consent is handled": what really blocks each tag?
+A CMP usually only publishes consent variables, events and sometimes Google Consent Mode; the tags
+still have to read them (exception: tarteaucitron in its basic setup loads the tags itself). For
+each tag, find what holds it until consent, and whether it reads what the CMP really publishes.
+- **Tags with no consent gating**, or gated on a category the banner does not give their vendor (or
+  not gated on one it does give): a gap between what the visitor is told and what runs, in either
+  direction, never "stricter". Read the banner's detail (categories or purposes, vendors, cookies)
+  against each vendor's condition. A vendor can rightly belong to several categories: its tag must
+  then be blocked as soon as one is refused. Unclassified vendors are a gap of the banner, except a
+  tool under a consent exemption (to confirm that its setup meets the exemption's conditions).
+- **Consent identifiers that do not match.** List every identifier the container uses (vendor,
+  category or purpose names, consent states), where it appears (trigger, blocker, template mapping,
+  custom HTML, variable) and the operator that reads it. Settle what the container proves (the same
+  vendor written two ways, `equals` against a list, a condition evaluated before the CMP's event);
+  the rest goes to the live check (the identifiers the CMP really publishes, typos included).
+  Didomi: a container that reads `didomiVendorsConsent` (prefixed IDs that change with the
+  regulation applied to the visitor) is an **"obsolete configuration (old variable), to check"**:
+  verdict "to confirm", `didomiVendorsEnabled` recommended (detail in `references/families.md`).
+- **First consented page view lost.** A tag whose triggers are all page-load moments and that is
+  gated on consent read at that moment never fires on the page where the visitor accepts: the first
+  page view and the origin of the visit (referrer, UTM, click IDs) are lost although the visitor
+  consented. `ANOMALY` when the container shows it; the neighbouring cases (a trigger on the CMP's
+  event as well, Google tags with no condition, Matomo `requireConsent`) and the test are in
+  `references/families.md`.
+Detection: the container, then the live check's consent states, partial choice and **CMP blocked**
+(`references/live_check.md`).
 
-1. **All** the tag's triggers are page-load moments, which happen once per page: GTM Page View
-   (`gtm.js`), DOM Ready (`gtm.dom`), Window Loaded (`gtm.load`), Initialization; MTM `PageView`,
-   `DomReady`, `WindowLoaded`; Tag Commander container load or DOM-ready listener.
-2. The tag is **gated on consent by a condition read at that moment**: a trigger condition, a
-   blocker or a scope that reads the CMP cookie or a consent variable, **or the native GTM per-tag
-   setting** "Require additional consent for tag to fire" (`consent_native` in the script output).
-   GTM checks that setting when the tag is triggered and does not replay the tag if consent comes
-   later on the same page. It applies to any tag tied to a Consent Mode state that way, Google or
-   not.
+### 2. Google Consent Mode: Advanced or Basic, was the question asked?
+Advanced is often what is in place simply because it takes no effort (the tags fire and Consent
+Mode adapts them): say which one is implemented, per product, with proof.
+- **Signals in the container**: verdict Basic, Advanced or Mixed, with proof; a default in the
+  Google tag settings counts like a default tag. **No signal**: two scenarios, with asterisk (Google
+  tags not gated: consent defect or Basic handled by the CMP; Google tags gated: the old way or
+  Advanced). Server-side detected: not determinable from the client container*.
+- **A CMP template that drives Consent Mode** maps each consent type to a CMP vendor, category or
+  purpose: a type tied to an identifier the CMP does not publish stays denied whatever the visitor
+  chooses; name the tags that depend on it.
+- **Other vendors' consent modes** (Microsoft UET, Meta, Piano, TikTok, Pinterest, Clarity): the tag
+  stays loaded and the vendor adapts. One row per vendor in the Consent sheet: mode used, default
+  state, which tag updates it. Signatures in `references/server_side_user_data_consent_apis.md`
+  section 4. A Piano tag in essential mode is not "measurement without consent".
+Basic or Advanced is judged on the states before the choice and after a refusal, never on
+"accept all" (`references/live_check.md`, step 2).
 
-Why it fails: on the page where the visitor answers the banner for the first time, the page-load
-moment has already gone by without consent, so the tag did not fire. Giving consent does not
-replay a page view: the tag stays silent until the next page. **The first page view is lost, and
-with it the origin of the visit** (referrer, UTM parameters, click IDs such as gclid or fbclid),
-although the visitor consented. A visit that consents and views a single page is never measured.
-The landing page being the one that carries the origin, the loss weighs most on acquisition data.
+### 3. Scattered tags and duplicates
+Tags come from several places: the tag manager(s), code hard-coded in the page, a third-party tool
+that loads its own pixels (a marketing automation script loading LinkedIn), the CMP itself
+(tarteaucitron). Tie every vendor request to what loaded it, then look for duplicates.
+- **The same vendor from two places**: the same pixel or the same `matomoUrl` + `idSite` in two
+  tools, a vendor loaded hard-coded and by the tag manager, several tools sending the same event,
+  consent honoured in one place and not the other. A duplicate load is "to fix" even when nothing
+  is tracked twice or before consent (the vendor's own consent may hold it): say it is not
+  critical, and why, rather than lowering the verdict.
+- **Destinations nobody lists**: a vendor absent or paused in the containers but seen on the site
+  (report it as a scattered tag pushed by another solution, with the consent it really follows); a
+  GA4 loaded by a Universal Analytics property (connected site tags).
+- **Leftovers**: active Universal Analytics tags are "to watch" and the user is asked whether they
+  are kept on purpose (they often are), even when their effects are observed; paused tags whose
+  trigger still exists, expired MTM tags, never-launched Tag Commander tags, listeners and trigger
+  groups no tag uses (listed by the script).
+Detection: the live check's unfiltered inventory and the initiator of each request.
 
-How to classify the neighbouring cases:
+### 4. Server-side: tags that reach Google (or a vendor) instead of the server
+The transport tag (the Google tag with a server URL, or a data tag) carries the hits; event tags
+reach the endpoint only by inheriting its configuration, so only if it has already fired. When it
+has not, they go **client-side**, straight to Google: a data-protection issue first (IP address,
+identifiers, URL, user data, without the server's consent filtering), even with a placeholder ID.
+- **Firing order**: an event tag on an earlier trigger than the transport (Page View against DOM
+  Ready, a consent event, a dataLayer event pushed above the snippet), or without the transport's
+  conditions, blockers or consent setting, or with no sequencing.
+- **The signal never comes**: a condition reading a variable that a utility tag or the CMP sets is
+  evaluated while that variable is still unset. GTM compares an unset variable as the text
+  "undefined", so "matches `.+`" or "does not equal ''" are true, and a blocker meant to hold the
+  event lets it through; the case of a CMP blocked by the visitor (seen more than once). The script
+  lists such conditions in a `Note`.
+- **What is not a finding**: the transport tag itself needs no consent gating (the server receives
+  the consent state with each hit and decides vendor by vendor); a hit reaching the endpoint before
+  any choice, after a refusal, or after a choice unrelated to Google is not a defect, and partial
+  gating of the transport is a design choice to describe.
+`ANOMALY` when the container shows the event can fire first; detection by the live check's **CMP
+blocked** test (`references/live_check.md`), method in `references/server_side_user_data_consent_apis.md`
+section 2.
 
-- **Not an anomaly**: the tag also has a trigger on the event the CMP emits at the choice (dataLayer
-  event, `tC.event.<cmp>` handler) with the same consent condition.
-- **Google tags.** A Google tag with **no** consent condition at all is outside the pattern (part 2
-  is not met): Consent Mode itself adapts the tag, which is the Advanced implementation. A Google
-  tag that **is** gated on consent (condition, blocker or native setting) and only fires at page
-  load is the anomaly like any other tag: Consent Mode does not replay it, it needs the extra
-  trigger on the CMP event. That is the usual defect of a Basic implementation.
-- **Matomo with `requireConsent`**: not an anomaly but a **point of attention**, to write as such.
-  The page view is held and sent once `setConsentGiven` is called, so nothing is lost provided
-  consent can actually be given later on the same page. Check which tag calls `setConsentGiven`
-  and on what: it must be triggered by the CMP's choice event. If that tag is itself only
-  evaluated at page load, the held page view is never released on the first page and the pattern
-  applies to it.
+### 5. Server-side: variable scope
+A server container has no page scope: it handles each hit on its own and knows only what that hit
+carries. **First know the transport tag and the utility tags completely**: every parameter the
+transport carries (configuration and shared event parameters), the variable behind each and what
+it holds at each firing, computed from the utility code (Step 3); event tags inherit the shared
+parameters as they stood at the transport's last firing.
+- **Page views re-sent per vendor**: a utility script may re-send the page view each time vendors
+  are accepted on the page, so that each newly accepted vendor gets it once. That needs two lists:
+  an **update list** (vendors added by the latest change: no vendor gets the page view twice) and a
+  **cumulative list** (full consent at the time of the hit: decides any event or conversion). With
+  both, no ambiguity and no finding. With the cumulative list alone (the common case), vendors that
+  already had the page view can get it again: duplicates, "to confirm". With the update list alone
+  (rarer), events carry only the latest change. Client-side content is established, server use is
+  likely.
+- **Re-sends the browser makes by itself**: when Consent Mode turns to granted, the Google tag can
+  re-send a pending page view with the parameters of the moment; if the server filters a vendor on
+  Consent Mode rather than on the update list, that vendor gets the page view twice (test: accept
+  in two successive choices on one page).
+- **A reload by a utility tag** (on a consent withdrawal) is a real page load, not a duplicate in
+  itself, under three conditions (detail in `references/families.md`).
+A behaviour that still looks ambiguous after reading is a lead for a test, not a verdict.
 
-What to write: `ANOMALY` in the tag's Notes, and one finding listing the tags concerned, what is
-lost (first page view, origin of the visit) and the fix: add a trigger on the CMP's consent event,
-with the same consent condition and a once-per-page limit so the tag does not fire twice. It is a
-static reading, so say how to confirm: fresh session, land on a URL with UTM parameters, accept the
-banner and watch whether the tag's request leaves without any navigation. Some CMPs reload the page
-after the choice: the page view is then sent, but check what remains of the referrer.
+### 6. Configuration errors the container proves
+Mostly found by the script (`Checks` and `Note` lines): a regex pattern under a plain-text operator,
+a blocker covering its own trigger, conditions that contradict each other, an exclusion that tests
+the path for a query string (never matches), identical tags fired by the same trigger, several pixel
+IDs of the same vendor, preproduction URLs in a production scope, a Google Ads conversion whose
+domain cannot match, a native form or click trigger aimed at a form shown in an iframe (it never
+sees it). Report each as `ANOMALY` with the tags it fires or blocks.
 
-## Step 6. Cross-cutting points of attention
+## Step 7. Method: evidence and verdicts
 
-- **Real GA4 or imitated payload.** A real GA4 is a Google tag whose measurement ID starts with
-  `G-`. A payload "in GA4 format" sent by an HTML tag or a server to a domain that is neither
-  `google-analytics.com`, nor `analytics.google.com`, nor a server container of the client, is not
-  GA4. Always settle it, even to conclude "no GA4 in this container".
-- **Server-side tagging: always answer the question.** Are hits sent to a server-side tagging
-  endpoint (`server_container_url`, `transport_url`, a first-party collection domain, a data tag)?
-  If yes, **map what is sent to it**: one row per hit in the `Server-side` sheet (event, parameters
-  and what each reads, user-provided data), a key figure and a finding. What the server then relays,
-  and under which consent, is not visible from the web container: write it, with the asterisk, and
-  say what would settle it; part of it can be observed on the live site (`references/live_check.md`).
-  If no, write "no server endpoint declared in the container*". Signatures and mapping:
-  `references/server_side_user_data_consent_apis.md` section 2. Distinguish a server
-  container from a self-hosted analytics server (Matomo, Piwik PRO...): two different things.
-- **User-provided data** (Google enhanced conversions, Meta advanced matching, UET enhanced
-  conversions...): for each tag concerned, which fields, read from where (dataLayer, DOM field,
-  JS), sent to whom and through which route. Say also when it is available but disabled. Same
-  reference, section 3.
-- **Leftovers**: `__gas` variable without `__ua` tag, paused tags whose trigger still exists, expired
-  MTM tags, never-launched Tag Commander tags, GTM listeners and trigger groups that no tag uses
-  (listed by the script in a `Note`).
-- **Anomalies to hunt actively**: the script's `Checks` (regex pattern under a plain-text operator),
-  blocker that contradicts the trigger, consent-gated tag evaluated
-  only at page load (Step 5: first page view and origin of the visit lost), identical tags fired by
-  the same trigger, several pixel IDs of the same vendor, preproduction URLs in a production scope.
-- **Native form or click triggers on embedded forms.** A native form-submission or click trigger
-  listens to the page's own document only: a form shown in an iframe (HubSpot, Typeform, many CRM
-  forms, even same-origin) is never seen. What works is a custom event pushed by a listener (a
-  custom HTML tag, or the site's code, catching the form's message). On the site, check whether
-  the targeted form is in an iframe. A listener tag passes its own trigger and consent condition
-  on to every conversion that relies on its event: read them as part of each of those tags.
-- **Server-bound GA4 event tags that can fire before the Google tag that routes them.** Scope: a
-  Google tag that sends to the server-side endpoint (`server_container_url` or `transport_url`), and
-  the GA4 event tags with the same measurement ID, which have no server URL of their own and reach
-  the endpoint only by inheriting that Google tag's configuration, so only if it has already fired
-  on the page. Compare the triggers and conditions of each such event tag with that Google tag's.
-  The event can fire
-  first when, for example, it fires on an earlier trigger than the Google tag (Page View against
-  DOM Ready, Window Loaded, a consent event or a custom script; a dataLayer event pushed above the
-  container snippet, processed before even the Page View trigger); when the Google tag has a condition, a blocker
-  or a consent setting the event tag lacks (some pages, refused consent); when no tag sequencing
-  orders them. The event then goes **client-side**, straight to Google Analytics. The main issue is
-  data protection, not measurement: Google receives the hit (IP address, identifiers, page URL,
-  any user data such as an email) without the consent filtering done on the server, even with a
-  placeholder ID that no property collects. The lost measurement comes second.
-  `ANOMALY` when the container alone shows the event can fire first, point to confirm otherwise;
-  method and test in `references/server_side_user_data_consent_apis.md` section 2.
-- **Anomaly or point to confirm.** Write `ANOMALY` (verdict "to fix") only when the container alone proves the defect,
-  whatever the site does: a `Checks` line, a blocker covering its own trigger, conditions that
-  contradict each other. A condition on a variable that reads the page (JavaScript, DOM element,
-  cookie) depends on the site, so its result is never proven by the container, even when the code
-  looks as if it can never match. When the verdict depends on what the container does not show
-  (that page, settings in the vendor's interface such as conversion counting or Google tag
-  settings, the CMP's behaviour; a variable reading an unusual attribute may be specific to the
-  client's environment), write "to confirm"
-  with the test that settles it, and ask the user, who often knows. If a browser tool is available,
-  offer the live check (`references/live_check.md`) once the user agrees.
-- **Across platforms** (the value of a multi-tool audit): the same pixel or the same `matomoUrl` +
-  `idSite` loaded by two tools (double counting), consent honoured in one tool and not in the other
-  for the same vendor, several tools sending the same event.
+These rules apply to every family.
+- **`ANOMALY` or "to confirm".** Write `ANOMALY` (verdict "to fix") when the container alone proves
+  the defect, whatever the site does, or when a live test observed it (add "observed"). A condition
+  on a variable that reads the page (JavaScript, DOM element, cookie) depends on the site, so its
+  result is never proven by the container alone. When the verdict depends on what the container does
+  not show (the page, a vendor's interface, the CMP's behaviour, an attribute specific to the
+  client's environment), write "to confirm" with the test that settles it, and ask the user, who
+  often knows.
+- **Test before fix.** For a "to confirm", the action opens with the test; a fix is only offered as
+  conditional ("if confirmed, ..."). When a live check is run, every "to confirm" that a browser
+  test can settle is tested before delivery; what remains is what the browser cannot see (the
+  server, a vendor's interface). This is about findings, not tags: every tag is not tested.
+- **Absence proves nothing.** A server tag can work without any browser trace (a conversions API, a
+  tag that only stores a click ID): never conclude that a vendor is not fed, or that its tag does
+  not work, because no browser request was seen; say what would settle it (server preview, the
+  click-ID cookie test). Never state an absence from a summary: search the full record.
+- **The live check.** Offer it (`references/live_check.md`) once the user agrees, and let them
+  choose the browser, Claude in Chrome or Playwright in the cloud, with the short question at the
+  top of that reference.
 
-## Step 7. Excel deliverable
+## Step 8. Excel deliverable
 
 Excel by default (tabular inventory), unless asked otherwise. You do not write spreadsheet code:
 write the spec (JSON) and run `scripts/build_audit_xlsx.py` (spec schema at the top of the script,
@@ -409,8 +428,12 @@ the audit: plain words, no bare cross-reference ("finding 5" alone), no unexplai
    the container or a test proves; `ANOMALY` in a tag's Notes), **to watch** (a point of attention,
    such as personal data sent to the client's own endpoint), **to confirm** (depends on what was
    not seen, with the test that settles it), **to exclude** (test hits), **OK** (for what the
-   container cannot settle, only after an observation). Findings, Notes and the live check use the
-   same words. Then the action, and `ref`, the number of the finding it summarises: the Detail
+   container cannot settle, only after an observation; what the container alone proves sound is
+   described in the finding's text, under the verdict it deserves, not marked OK). In French: **à
+   corriger**, **à surveiller**, **à confirmer**, **à exclure**, **OK**, and `ANOMALIE` in the Notes.
+   Findings, Notes and the live check use the same words. A vendor fed only by the server (pixels
+   the server returns, a cookie it sets) is not a container tag: it goes in the Server-side sheet
+   (notes) and the Live test sheet, not in Tags. Then the action, and `ref`, the number of the finding it summarises: the Detail
    cell then shows that finding's title with a link to it). A reader who opens only this sheet
    knows what works, what does not and what to do. Then the "Scope of the analysis and source
    limits" table (one row per container: platform, identifier, version, source, date, limits), key
@@ -429,9 +452,18 @@ the audit: plain words, no bare cross-reference ("finding 5" alone), no unexplai
    variable and its values) separately from when it is evaluated (the trigger), and word a limit
    of the exercise as a limit, not as a defect.
 
+A verdict may carry "(observed)" when a live test established it, or `*` when it rests on what
+cannot be observed: the build script accepts both suffixes. Scripts, plugins and cookies found
+outside the containers (hard-coded in the page, a CMS plugin) do not go in the Tags sheet, which
+counts container tags: give each one a Consent row with the platform "Page (outside containers)"
+("Page (hors conteneurs)" in French), and a finding when it matters. In a French workbook the
+live check sheet is named "Test réel"; "Server-side" keeps its name.
+
 Consent values ending with `*` (Consent sheet columns, key figures) automatically display the
 asterisk legend in the workbook (Consent sheet, and Summary when a Summary value uses it). A custom text is possible with the
-`consent_asterisk_note` key of the spec.
+`consent_asterisk_note` key of the spec. After a live check, the default legend (verdict from the
+container alone, without a real test) is no longer true: set `consent_asterisk_note` to what the
+asterisk then means (not observable from the browser, such as what the server relays).
 
 **A live check goes in the same workbook**, never in a separate answer: what was tested, what was
 not and why go in `scope_limits`; a **Live test** sheet (`live_test`
@@ -441,7 +473,8 @@ server triggers, seen only through browser clues, from what browser tags send, r
 container), what was observed in the Server-side and
 Consent rows (marked "observed"), and findings. Each observation is tied to the tag or logic that
 causes it and gets a verdict on the same scale. List the test hits sent to production with their
-time, so the user can exclude them.
+time, so the user can exclude them: one finding "to exclude" in short, the detail per run in the
+Live test sheet.
 
 If several containers of the same platform are audited, suffix the `Platform` value (`GTM #2`) and
 add one source row per container.
@@ -453,7 +486,7 @@ skill to find it), and get `status: success` and
 `total_errors: 0` before delivering. If no recalculation tool exists in the environment, deliver
 anyway and say that the totals appear when the file is opened in Excel.
 
-## Step 8. Answer in the chat
+## Step 9. Answer in the chat
 
 Never drop the file alone. Open with the 2 to 4 most important findings in prose (real presence of
 GA4, where the data goes and whether it goes through a server, consent state per tool, anomalies
@@ -470,9 +503,13 @@ choice in the banner). It is what a client reads before opening the file.
 - `references/tag_commander.md`: Tag Commander, client code, scope and polarities, limits.
 - `references/server_side_user_data_consent_apis.md`: server-side tagging and how to map it,
   user-provided data, consent modes of Microsoft, Meta, Piano, TikTok, Pinterest.
-- `references/live_check.md`: verification on the live site, after the audit.
+- `references/families.md`: the six families of Step 6, detail and rarer forms.
+- `references/live_check.md`: verification on the live site, after the audit: choice of browser
+  (Claude in Chrome or Playwright in the cloud), method, limits.
 - `references/example_spec.json`: example spec (3 platforms, sources of different kinds).
 - `references/examples/`: anonymised example containers, one file per format.
 - `scripts/extract_container.py`: format detection and resolved extraction.
+- `scripts/live_playwright.py`: live check in headless Chrome from the cloud (full HAR and JSON
+  record, unfiltered inventory, cookies set by the server, egress country, Didomi country override).
 - `scripts/build_audit_xlsx.py`: Excel generator (spec check, 4 to 6 sheets, formulas, formatting,
   `en`/`fr`).
