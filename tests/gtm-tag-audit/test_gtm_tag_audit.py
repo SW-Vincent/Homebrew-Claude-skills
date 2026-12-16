@@ -519,3 +519,99 @@ class Workbook(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import merge_views  # noqa: E402
+
+
+def view_of(name):
+    """View of an example file, as extract_container.py --all --out writes it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "view.json")
+        subprocess.run([sys.executable, os.path.join(SCRIPTS, "extract_container.py"), example(name), "--all",
+                        "--out", out], capture_output=True, text=True, check=True)
+        return json.loads(read(out))
+
+
+class TestMergeViews(unittest.TestCase):
+    """Two levels of audit of one version: client code (pre-audit) + interface export (full audit)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.gc = view_of("gtm_client_code_example.js")
+        cls.ge = view_of("gtm_interface_export_example.json")
+
+    def run_cli(self, a, b, *extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            pa, pb, out = (os.path.join(tmp, n) for n in ("a.json", "b.json", "merged.json"))
+            for p, v in ((pa, a), (pb, b)):
+                with open(p, "w", encoding="utf-8") as f:
+                    json.dump(v, f)
+            proc = subprocess.run([sys.executable, os.path.join(SCRIPTS, "merge_views.py"), pa, pb, "--out", out]
+                                  + list(extra), capture_output=True, text=True)
+            merged = json.loads(read(out)) if os.path.exists(out) else None
+        return proc, merged
+
+    def test_gtm_names_from_export_infrastructure_from_client_code(self):
+        m = merge_views.merge(self.gc, self.ge)
+        self.assertEqual(m["version"], "12")
+        tags = {t["id"]: t for t in m["tags"]}
+        self.assertEqual(tags["30"]["name"], "Google Ads - Purchase conversion")
+        self.assertEqual(tags["30"]["sources"], ["export", "client code"])
+        only_client = {x["id"]: x["why"] for x in m["merge_report"]["only_in_client_code"]}
+        self.assertEqual(set(only_client), {"80", "81"})
+        self.assertTrue(all(w.startswith("infrastructure") for w in only_client.values()))
+        self.assertEqual(m["merge_report"]["type_mismatch"], [])
+
+    def test_order_of_the_two_views_does_not_matter(self):
+        self.assertEqual(merge_views.merge(self.ge, self.gc)["version"], "12")
+
+    def test_mtm_paused_tag_comes_from_the_export(self):
+        m = merge_views.merge(view_of("mtm_client_code_example.js"), view_of("mtm_interface_export_example.json"))
+        self.assertEqual([(x["id"], x["status"]) for x in m["merge_report"]["only_in_export"]], [("205", "paused")])
+
+    def test_two_versions_are_refused(self):
+        e13 = copy.deepcopy(self.ge)
+        e13["meta"]["version_id"] = "13"
+        proc, merged = self.run_cli(self.gc, e13)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Versions differ", proc.stderr)
+        self.assertIsNone(merged)
+
+    def test_two_views_of_the_same_kind_are_refused(self):
+        proc, _ = self.run_cli(self.gc, self.gc)
+        self.assertNotEqual(proc.returncode, 0)
+
+    def test_destination_tag_and_native_consent(self):
+        c, e = copy.deepcopy(self.gc), copy.deepcopy(self.ge)
+        c["tags"].append({"platform": "GTM", "id": "90", "type": "__dest_aw", "status": "active", "infrastructure": False,
+                          "destination": {"destination_id": "AW-XXXXXXXXX"}})
+        e["tags"][3]["consent_native"] = "NEEDED"
+        e["tags"][3]["consent_types"] = ["ad_storage"]
+        m = merge_views.merge(c, e)
+        why = {x["id"]: x["why"] for x in m["merge_report"]["only_in_client_code"]}
+        self.assertTrue(why["90"].startswith("destination tag"))
+        self.assertEqual(m["merge_report"]["native_consent"][0]["setting"], "NEEDED (ad_storage)")
+
+    def test_pre_audit_spec_carried_forward(self):
+        spec = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
+        for t in spec["tags"]:
+            if t["platform"] == "GTM":
+                t["name"] = "(unnamed) " + t["name"]
+                if t["id"] == "70":
+                    t["status"] = "Active"
+        spec["tags"] = [t for t in spec["tags"] if not (t["platform"] == "GTM" and t["id"] == "60")]
+        spec["sources"] = [s for s in spec["sources"] if s["platform"] != "GTM"]
+        spec["findings"].append({"title": "9. To confirm: tag 70", "text": "Tag 70 fires on every page.", "highlight": False})
+        new, changes, reread = merge_views.carry_spec(spec, merge_views.merge(self.gc, self.ge))
+        rows = {t["id"]: t for t in new["tags"] if t["platform"] == "GTM"}
+        self.assertEqual(rows["30"]["name"], "Google Ads - Purchase conversion")
+        self.assertIn("Pre-audit description: (unnamed) Google Ads", rows["30"]["notes"])
+        self.assertEqual(rows["70"]["status"], "Inactive (paused)")
+        self.assertEqual(rows["60"]["category"], "To classify")
+        self.assertIn("To classify", new["categories"])
+        self.assertTrue(any(s["source"] == "Interface export" for s in new["sources"]))
+        self.assertIn(9, [x["finding"] for x in reread])
+        self.assertNotIn("80", rows)  # infrastructure tags never enter the Tags sheet
+        with tempfile.TemporaryDirectory() as tmp:  # the carried spec still builds
+            build_audit_xlsx.build_workbook(new, os.path.join(tmp, "full.xlsx"))

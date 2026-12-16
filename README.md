@@ -11,6 +11,8 @@ Two modes:
 - **Pre-audit**: from the client-side code of a site (`gtm.js`, `container_<ID>.js`, `tc_*.js`), with no access to the container.
 - **Full audit**: from a container export (tag, trigger and variable names available).
 
+The two modes complete each other on one container version: the export gives names, paused tags and native consent settings; the client code gives what the export lacks (listeners, destination tags, Google tag settings made on the Google Ads side). To turn a pre-audit into a full audit, attach the export of the **same version** as the client code you audited: Claude merges the two with `merge_views.py`, keeps the pre-audit rows (now named), adds what was hidden and re-reads the findings concerned. Two different versions are refused.
+
 Several tag managers can be audited side by side in one workbook, with duplicates and inconsistencies flagged.
 
 **Model**: use a strong model with high reasoning effort. Tested with good results on Opus 5.5 at high effort; Sonnet at medium effort gave poor results. Claude says so before starting if it runs on a lighter setting.

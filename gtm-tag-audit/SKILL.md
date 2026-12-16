@@ -164,10 +164,17 @@ category, data sent and anomalies remain your job.
 Then read the platform reference (`references/`). If the script does not recognise the format,
 say so and ask for the right file instead of guessing.
 
-**Join key**: `Platform` + `Tag ID`. IDs are identical between client code and export (GTM `tag_id`
-= `tagId`, MTM `id` = `idtag`, Tag Commander ID of the `executeTag`). A full audit that follows a
-pre-audit reuses the same rows: replace the "(unnamed)" names with the real ones and add what the
-client code did not show (paused tags, native consent).
+**Two levels of one version.** A pre-audit (client code) is often followed by a full audit (export)
+of the same container, and the two complete each other: the export brings names, paused tags and
+native consent; the client code brings what the export lacks (infrastructure tags, destination
+tags, Google tag settings made on the Google Ads side, conditions of conversions defined in Google
+Ads). Join key: `Platform` + `Tag ID` (GTM `tag_id` = `tagId`, MTM `id` = `idtag`, Tag Commander ID
+of the `executeTag`). Do not rewrite the join: extract both files with `--all --out`, then run
+`scripts/merge_views.py client.json export.json --out merged.json`, with `--spec pre_audit.json
+--spec-out full.json` to carry a pre-audit forward. It refuses two different versions (ask for the
+export of the published version), fills the real names, marks paused tags, adds the tags the
+pre-audit could not see, and lists the findings that cite a changed tag: re-read those, then
+reword triggers, blockers, the Consent sheet and the scope limits with what the export shows.
 
 ## Step 3. Decode each tag
 
@@ -511,5 +518,7 @@ choice in the banner). It is what a client reads before opening the file.
 - `scripts/extract_container.py`: format detection and resolved extraction.
 - `scripts/live_playwright.py`: live check in headless Chrome from the cloud (full HAR and JSON
   record, unfiltered inventory, cookies set by the server, egress country, Didomi country override).
+- `scripts/merge_views.py`: combines the client code and the export of one version (names, paused
+  tags, native consent, client-code-only settings) and carries a pre-audit spec forward.
 - `scripts/build_audit_xlsx.py`: Excel generator (spec check, 4 to 6 sheets, formulas, formatting,
   `en`/`fr`).
