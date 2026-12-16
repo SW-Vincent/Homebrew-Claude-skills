@@ -175,6 +175,9 @@ def carry_spec(spec, merged):
             row["name"] = name
             row["notes"] = ((row.get("notes") or "") + (" " if row.get("notes") else "") + w["pre"] + old).strip()
             changes.append({"id": tid, "change": "name", "from": old, "to": name})
+        if t.get("status") == "paused" and "export" in t.get("sources", []):
+            changes.append({"id": tid, "change": "paused tag now readable", "todo": "decode its parameters (Step 3)"})
+            touched.add(tid)
         if t.get("status") == "paused" and is_active(row.get("status")):
             row["status"] = PAUSED_STATUS[lang]
             changes.append({"id": tid, "change": "status", "to": row["status"],
@@ -258,8 +261,14 @@ def main():
             print("  - %s: %s" % (c["id"], ", ".join("%s=%s" % (k, v) for k, v in c.items() if k != "id")))
         for x in reread:
             print("Re-read  : finding %d (%s), tags %s" % (x["finding"], x["title"], ", ".join(x["tags"])))
-        print("Still to do by hand: trigger and blocker wording with the real names, the Consent sheet (native "
-              "consent), the scope limits and summary, the tags marked '%s'." % TO_CLASSIFY[spec.get("lang", "en") if spec.get("lang") in WORDS else "en"])
+        todo = ["trigger and blocker wording with the real names", "the scope limits and the summary"]
+        if r["native_consent"]:
+            todo.append("the Consent sheet (native consent settings)")
+        if any(c.get("change") == "paused tag now readable" for c in changes):
+            todo.append("decode the paused tags now readable (Step 3)")
+        if any(c.get("change") == "added from the export" for c in changes):
+            todo.append("the tags marked '%s' (Step 3)" % TO_CLASSIFY[spec.get("lang") if spec.get("lang") in WORDS else "en"])
+        print("Still to do by hand: " + "; ".join(todo) + ".")
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(merged, f, ensure_ascii=False, indent=2)
 

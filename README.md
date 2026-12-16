@@ -67,7 +67,7 @@ python -m unittest discover -s tests/gtm-tag-audit
 
 The tests run both scripts on the anonymised example containers (`gtm-tag-audit/references/examples/`). Run them after any change to a script.
 
-`tests/gtm-tag-audit/scenarios/` holds end-to-end scenarios for a fresh conversation: each has an anonymised container (`input/`), the prompt to give (`prompt.md`), what the audit must and must not say (`expected.md`) and a `check.py` that reads the workbook produced. They cover a server-side transport tag sending one page view per vendor, and a consent setup sending only the update list or only the cumulative list. Before publishing a change, run them with the previous version and the new one, twice each, and compare with `compare_runs.py` (method in `tests/gtm-tag-audit/scenarios/README.md`).
+`tests/gtm-tag-audit/scenarios/` holds end-to-end scenarios for a fresh conversation: each has an anonymised container (`input/`), the prompt to give (`prompt.md`), what the audit must and must not say (`expected.md`) and a `check.py` that reads the workbook produced. They cover a server-side transport tag sending one page view per vendor, a consent setup sending only the update list or only the cumulative list, and a pre-audit turned into a full audit with the export of the same version. Before publishing a change, run them with the previous version and the new one, twice each, and compare with `compare_runs.py` (method in `tests/gtm-tag-audit/scenarios/README.md`).
 
 ## matomo-mcp
 
