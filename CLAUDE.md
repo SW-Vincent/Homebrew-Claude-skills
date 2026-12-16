@@ -20,7 +20,7 @@ Skills are written in English; what a skill produces follows the user's language
 1. Unit tests: `python -m unittest discover -s tests/<skill>` (31 for gtm-tag-audit). Run after any script change.
 2. Scenarios, when the skill has them (`tests/<skill>/scenarios/`): old version (as on `main`) and new one, at
    least two runs each, by agents with no context, then `compare_runs.py`; method and cost in that folder's
-   README. Do not lose a case that already passed.
+   README. Do not lose a case that already passed, nor one listed in `tests/<skill>/regression-cases.md`.
 3. Confront the change with a real case when there is one, outside the repo (client data stays out).
 4. Update the README section of the skill. The user reviews it before merging: add a "README reviewed" checkbox
    to the PR body.

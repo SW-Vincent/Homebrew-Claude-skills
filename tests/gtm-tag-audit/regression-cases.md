@@ -1,0 +1,60 @@
+# Regression cases
+
+Behaviours the skill already has, each one added after a real audit got it wrong. A change to the skill must
+not lose any of them. Cases with a scenario in `scenarios/` are checked by script; the others are checked by
+reading the output of a scenario or a real case that contains them. When one of them gets a scenario, add
+its folder name here.
+
+## Consent
+
+1. A tag evaluated only on the consented page view (page view, DOM ready) is flagged: the first page view and
+   the visit's source are lost even though the visitor consented.
+2. Partial consent is tested, not only "accept all" and "refuse all".
+3. Consent Mode Basic or Advanced is judged on the blockers present on top of Consent Mode, never by
+   accepting everything.
+4. A vendor may sit in several purposes of the CMP: at least one refused category must block its tag. What is
+   flagged is an execution that does not match what the visitor is told (CMP category vs tag manager
+   category, or banner categories vs real behaviour).
+5. Consent elements hard-coded in the page (a CMP's typed script tags tied to its vendor variables) are looked
+   for by identifying the CMP and reasoning about it, not from a fixed list.
+6. A container that reads a CMP's legacy vendor-consent variable (prefixed IDs that change with the
+   regulation applied) is flagged "obsolete configuration, to check".
+7. A CMP that does not load (blocked script) is detected and is part of the tests to run.
+8. A page reloaded by a custom script after consent is withdrawn, which sends a page view with the vendors
+   still consented, is consistent: not a defect.
+9. Geography matters for live tests: consent behaviour can differ by country, so the tested location is stated
+   (and forced on the CMP side when possible).
+
+## Reading the container
+
+10. The script's tables never truncate a condition's JavaScript (a truncated condition hid an impossible one).
+11. A DOM element variable is shown with the attribute it reads.
+12. A regular-expression pattern under a non-regex operator ("equals") makes a trigger or an exception
+    inoperative and is flagged.
+13. An unusual-looking variable may be specific to the site's environment: "to confirm", never "broken"
+    without a test.
+14. A native form trigger does not see a form inside an iframe; a custom event fed by a listener can.
+15. Tags spread across several origins (a pixel loaded by another tool, a vendor loaded both hard-coded and
+    through the tag manager) are reported as one family; a duplicate vendor is "to fix", not critical.
+
+## Server-side
+
+16. Hits to a server-side tag manager are detected and what they carry is mapped; a vendor's server-side
+    parameter builder is a clue of server sending.
+17. The transport tag (Google tag to the server) is not subject to consent, and one page view per newly
+    consented vendor is intended. Scenario: `server-side-transport-per-vendor`.
+18. With two consent strings, the cumulative one decides server-side triggering and the update one avoids
+    duplicate page views; with only one of them, the audit says what is ambiguous and tests it. Scenarios:
+    `server-side-update-list-only`, `server-side-cumulative-list-only`.
+19. A server-to-server tag can work without any visible call from the browser: not seeing the call only
+    makes it a suspicion.
+
+## Live check
+
+20. Tests are targeted on what the container analysis makes relevant: not every vendor is tested, forms and
+    purchases are not really submitted, and what the CMP exposes (variables, events) is compared with what the
+    tag manager reads.
+21. Embedded iframes (video players) often use facades: a vendor declared in the CMP without any sending is
+    normal except on a page holding the element; potentially unused vendors are still listed.
+22. The list of third parties called before consent is not exhaustive (some are called on some pages only).
+23. A finding marked "to confirm" and not tested never comes with a fix.
