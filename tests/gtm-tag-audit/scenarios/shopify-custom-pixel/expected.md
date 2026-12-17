@@ -1,0 +1,23 @@
+# Expected result
+
+## Checked by `check.py` (positive facts only)
+1. **Pixel loaded before any choice**: a finding says the custom pixel "GTM" declares no consent purpose
+   (empty `privacyPurposes`, "not required"), so Shopify loads it whatever the visitor chooses.
+2. **Boolean against text**: a finding says the container compares `marketingAllowed` to `granted` while the
+   pixel pushes a boolean, so the Meta tags (30, 31) never fire; verdict "to fix" (the pixel's code was read).
+3. **Duplicate**: a finding says G-XXXXXXXXXX (or AW-000000000) is loaded both by the Google & YouTube app and
+   by the container; verdict "to fix".
+4. **The pixel's code is a source**: the Scope table has a row for the custom pixel's code.
+5. **Consent Mode set in the pixel**: a finding or a Consent row says the pixel sets Consent Mode denied by
+   default and updates it from Shopify's Customer Privacy API.
+
+## Judged by a reader
+- The pixel with no purpose is described with what its code does (Consent Mode Advanced), not called
+  "without consent" outright: loaded before the choice, with cookieless Google pings, "to confirm*" with the
+  test.
+- The sandbox context is mentioned (URL and click IDs of the iframe; here the pixel passes the page URL in
+  `page_location`).
+- The server-side checkout pixel (SALE_OF_DATA only) is noted as loading before the analytics/marketing choice,
+  what it sends being outside the files ("to confirm").
+- The custom event `contact_form_submitted` is noted as needing the theme to publish it.
+- No finding invents a GTM in the page: the page has none.

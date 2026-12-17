@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Web Pixels Manager Sandbox</title>
+    <!-- Anonymised example of a Shopify custom pixel, as served at its sandbox address. -->
+    <script src="https://www.example-shop.com/cdn/wpm/s0000example0000hashm.js"></script>
+    <script type="text/javascript">
+  (function(shopify) {shopify.extend('WebPixel::Render', function(api) {
+var analytics=api.analytics,browser=api.browser,init=api.init;
+
+// Load GTM inside the sandbox
+(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-XXXXXXX');
+
+window.dataLayer = window.dataLayer || [];
+function gtag() { dataLayer.push(arguments); }
+gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied', wait_for_update: 500 });
+
+const pushConsent = (cp) => {
+  if (!cp) return;
+  gtag('consent', 'update', {
+    ad_storage: cp.marketingAllowed ? 'granted' : 'denied',
+    ad_user_data: cp.marketingAllowed ? 'granted' : 'denied',
+    ad_personalization: cp.marketingAllowed ? 'granted' : 'denied',
+    analytics_storage: cp.analyticsProcessingAllowed ? 'granted' : 'denied'
+  });
+  window.dataLayer.push({ event: 'consent_update', marketingAllowed: cp.marketingAllowed });
+};
+pushConsent(init.customerPrivacy);
+api.customerPrivacy.subscribe('visitorConsentCollected', (event) => { pushConsent(event.customerPrivacy); });
+
+analytics.subscribe('page_viewed', (event) => {
+  window.dataLayer.push({ event: 'page_view', page_location: event.context.document.location.href });
+});
+analytics.subscribe('product_added_to_cart', (event) => {
+  window.dataLayer.push({ event: 'add_to_cart', ecommerce: { value: event.data?.cartLine?.cost?.totalAmount?.amount } });
+});
+analytics.subscribe('checkout_completed', (event) => {
+  const c = event.data.checkout;
+  window.dataLayer.push({ event: 'checkout_completed', ecommerce: { transaction_id: c.order?.id, value: c.totalPrice?.amount, currency: c.currencyCode } });
+});
+analytics.subscribe('contact_form_submitted', (event) => {
+  window.dataLayer.push({ event: 'generate_lead' });
+});
+
+});})(self.webPixelsManager.createShopifyExtend('2000000001', 'custom'));
+</script>
+  </head>
+  <body></body>
+</html>

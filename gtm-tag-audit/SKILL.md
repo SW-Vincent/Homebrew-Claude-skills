@@ -84,6 +84,11 @@ and help them find the URLs, and the last resort: `references/getting_sources.md
 `www.googletagmanager.com`, often a server-side hosting loader): audit the file the page really loads
 and compare its version with Google's `gtm.js?id=` file (`references/getting_sources.md`).
 
+**A Shopify store** (`cdn.shopify.com`, `webPixelsConfigList` in the page): GTM often runs in a custom pixel,
+not in the page, and Shopify's pixel manager decides when it loads. The page HTML and the code of the custom
+pixels (public, at their sandbox address) are sources too: read them with `scripts/read_shopify.py`, and
+`references/shopify.md` for what to conclude.
+
 When several sources describe the same container (client code + export), first check that the
 version is identical (`resource.version` / `containerVersionId` for GTM, `revision` for MTM).
 
@@ -264,6 +269,7 @@ audit.
 A CMP usually only publishes consent variables, events and sometimes Google Consent Mode; the tags
 still have to read them (exception: tarteaucitron in its basic setup loads the tags itself). For
 each tag, find what holds it until consent, and whether it reads what the CMP really publishes.
+- **On Shopify**, a pixel's declared purposes and the Customer Privacy API decide first (`references/shopify.md`).
 - **Tags with no consent gating**, or gated on a category the banner does not give their vendor (or
   not gated on one it does give): a gap between what the visitor is told and what runs, in either
   direction, never "stricter". Read the banner's detail (categories or purposes, vendors, cookies)
@@ -450,16 +456,8 @@ asterisk legend in the workbook (Consent sheet, and Summary when a Summary value
 container alone, without a real test) is no longer true: set `consent_asterisk_note` to what the
 asterisk then means (not observable from the browser, such as what the server relays).
 
-**A live check goes in the same workbook**, never in a separate answer: what was tested, what was
-not and why go in `scope_limits`; a **Live test** sheet (`live_test`
-key: one row per step and consent state, one column per destination, saying what left and from
-where: browser tag, pixel returned by the server, nothing; `column_groups` separates what the
-server triggers, seen only through browser clues, from what browser tags send, read in full in the
-container), what was observed in the Server-side and
-Consent rows (marked "observed"), and findings. Each observation is tied to the tag or logic that
-causes it and gets a verdict on the same scale. List the test hits sent to production with their
-time, so the user can exclude them: one finding "to exclude" in short, the detail per run in the
-Live test sheet.
+**A live check goes in the same workbook**, never in a separate answer: what goes where (scope limits, Live test
+sheet, observed rows, test hits to exclude) is in `references/live_check.md`, "In the workbook".
 
 If several containers of the same platform are audited, suffix the `Platform` value (`GTM #2`) and
 add one source row per container.
@@ -498,6 +496,8 @@ choice in the banner). It is what a client reads before opening the file.
   record, unfiltered inventory, cookies set by the server, egress country, Didomi country override).
 - `references/getting_sources.md`: getting the container file from a URL or an ID, helping the user
   find it, a container loaded from the client's own domain.
+- `references/shopify.md`: Shopify stores: tags in pixels, purposes, Customer Privacy API, the consent tool.
+- `scripts/read_shopify.py`: reads a Shopify page and the code of its custom pixels, cross-checks the container.
 - `references/csp.md`: Content-Security-Policy: reading the policies, what GTM does under a nonce or
   `'strict-dynamic'` policy, vendors' requirements with their sources.
 - `scripts/check_csp.py`: compares the policies of the site's pages with what the container needs.

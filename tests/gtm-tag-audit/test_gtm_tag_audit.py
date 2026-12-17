@@ -751,3 +751,79 @@ class TestCheckCsp(unittest.TestCase):
         res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: img-src 'self'\n", view=v)
         hosts = [h for x in res["findings"] if x["what"] == "host read in the code" for h in x["missing"]["img-src"]]
         self.assertEqual(hosts, ["px2.vendor-example.com"])
+
+
+class TestReadShopify(unittest.TestCase):
+    """read_shopify.py: a Shopify page, the code of a custom pixel, and the cross-check with the container."""
+
+    @classmethod
+    def setUpClass(cls):
+        import read_shopify
+        cls.r = read_shopify
+        cls.page = read_shopify.read_page(read(example("shopify_page_example.html")))
+        cls.pixel = read_shopify.read_pixel(read(example("shopify_custom_pixel_example.html")))
+        scen = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scenarios", "shopify-custom-pixel", "input", "gtm.js")
+        cls.view = extract(scen)[1]
+
+    def px(self, name):
+        return [p for p in self.page["pixels"] if p.get("name") == name or p.get("vendor") == name][0]
+
+    def test_page_pixels_purposes_and_code_address(self):
+        self.assertEqual(self.page["country_served"], "FR")
+        self.assertEqual(self.page["gtm_in_page"], [])
+        g = self.px("Google & YouTube")
+        self.assertEqual(g["tag_ids"], ["AW-000000000", "G-XXXXXXXXXX", "GT-XXXXXXX"])
+        self.assertFalse(g["consent_held"])
+        gtm = self.px("GTM")
+        self.assertEqual((gtm["type"], gtm["sandbox"], gtm["purposes"], gtm["consent_held"]), ("CUSTOM", "lax", [], False))
+        self.assertEqual(gtm["code_url"], "https://www.example-shop.com/web-pixels@0000example0000hash/custom/"
+                                          "web-pixel-2000000001@7/sandbox/modern/")
+        ss = self.px("Server-side checkout dataLayer")
+        self.assertTrue(ss["server_side"])
+        self.assertFalse(ss["consent_held"])                       # SALE_OF_DATA alone does not wait for analytics/marketing
+        self.assertTrue(self.px("Meta (to confirm)")["consent_held"])
+        self.assertEqual([t["name"] for t in self.page["consent_tools"]], ["Shopify banner"])
+
+    def test_pixel_code(self):
+        p = self.pixel
+        self.assertEqual((p["loads"], p["tag_ids"]), (["gtm.js"], ["GTM-XXXXXXX"]))
+        self.assertIn("page_viewed", p["events_standard"])
+        self.assertEqual(p["events_custom"], ["contact_form_submitted"])
+        self.assertFalse(p["checkout_only"])
+        c = p["consent"]
+        self.assertTrue(c["customer_privacy_api"] and c["consent_mode_default"] and c["consent_mode_update"])
+        self.assertEqual([(x["key"], x["form"]) for x in c["pushed"]], [("marketingAllowed", "boolean")])
+
+    def test_checkout_only_cmp_cookie_comments_and_wrong_keys(self):
+        code = ("// GTM-ZZZZZZZ was the old container\n"
+                "if (window.location.href.includes('/checkouts/')) { loadGtm('GTM-YYYYYYY'); }\n"
+                "const v = getCookie('axeptio_cookies');\n"
+                "analytics.subscribe('checkout_completed', function (e) {});\n"
+                "api.customerPrivacy.subscribe('visitorConsentCollected', (event) => {"
+                " dataLayer.push({ marketingAllowed: event.customerPrivacy.analyticsAllowed ? 'granted' : 'denied' }); });")
+        p = self.r.read_pixel(code)
+        self.assertTrue(p["checkout_only"])
+        self.assertEqual(p["tag_ids"], ["GTM-YYYYYYY"])          # the commented-out ID is not code
+        self.assertEqual(p["consent"]["cmp_cookie_read"], ["axeptio_cookies"])
+        self.assertEqual(p["consent"]["wrong_keys"], ["analyticsAllowed"])
+        self.assertEqual(p["consent"]["pushed"][0]["form"], "text")
+
+    def test_cross_check_duplicates_and_boolean_against_text(self):
+        found = self.r.cross_check(self.page, [self.pixel], self.view)
+        whats = [f["what"] for f in found]
+        self.assertIn("G-XXXXXXXXXX", [f.get("id") for f in found])
+        self.assertIn("AW-000000000", [f.get("id") for f in found])   # the Ads tag holds the ID without AW-
+        boolf = [f for f in found if "boolean" in f["what"]]
+        self.assertEqual(boolf[0]["where"], ["30", "31"])
+        # a pixel that pushes 'granted' / 'denied' matches the container: no finding
+        text_pixel = copy.deepcopy(self.pixel)
+        text_pixel["consent"]["pushed"][0]["form"] = "text"
+        self.assertFalse([f for f in self.r.cross_check(self.page, [text_pixel], self.view) if "boolean" in f["what"]])
+        self.assertEqual(len(whats), 3)
+
+    def test_consent_tool_signatures_not_cookie_lists(self):
+        html = ('<script>var s={"cookies":[{"name":"axeptio_cookies"}],"blocklist":["static.axept.io"]};</script>'
+                '<script src="https://sdk.privacy-center.org/loader.js"></script>')
+        self.assertEqual([t["name"] for t in self.r.read_page(html)["consent_tools"]], ["Didomi"])
+        headless = self.r.read_page('<html><script src="https://cdn.shopify.com/x.js"></script></html>')
+        self.assertTrue(headless["notes"] and not headless["pixels"])
