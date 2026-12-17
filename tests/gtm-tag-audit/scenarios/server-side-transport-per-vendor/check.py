@@ -10,7 +10,7 @@ import json, re, sys, unicodedata
 from pathlib import Path
 
 
-NOT_AMBIGUOUS = r"(pas d.|sans |aucune |no |not |un)ambigu\w*|n.(est|a) pas (d.)?ambigu\w*|not ambiguous"
+NOT_AMBIGUOUS = r"(pas d.|sans |aucune |rien d.|no |not |un)ambigu\w*|n.(est|a) pas (d.)?ambigu\w*|not ambiguous|nothing ambiguous"
 
 def norm(s):
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
@@ -68,8 +68,11 @@ def main(folder, variant=False):
         if lost.search(t) and re.search(r"perd|lost|manque|miss", t):
             fails.append("5. first page view reported as lost: " + title[:120])
     # 3b / 7. the two strings described, no "ambiguous" consent parameter
-    if not variant: need(re.search(r"(nouvellement|newly|dernier changement|derniere mise a jour|latest|last) [^.]{0,80}(accept|consent)", everything)
-         and re.search(r"(tous les|all|cumul|exhaustive|every)[^.]{0,40}(vendor|fournisseur)", everything),
+    # the vendors may be called fournisseurs, partenaires, vendors or partners; the update list "les ajouts"
+    if not variant: need(re.search(r"(nouvellement|newly|dernier changement|derniere mise a jour|latest|last|ajoute|added)[^.]{0,80}"
+                                   r"(accept|consent|partenaire|fournisseur|vendor|partner)", everything)
+         and (re.search(r"(tous les|all|cumul|exhaustive|every)[^.]{0,40}(vendor|fournisseur|partenaire|partner)", everything)
+              or re.search(r"(vendor|fournisseur|partenaire|partner)[^.]{0,60}cumul", everything) or "liste cumul" in everything),
          "3b. cumulative and update consent strings both described")
     for title, text, v in ([] if variant else rows):
         t = norm(title + " " + text)
