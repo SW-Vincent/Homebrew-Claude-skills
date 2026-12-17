@@ -43,8 +43,11 @@ The code of a custom pixel is public: it is served at its sandbox address
 the page's frames). It is a source of the audit like the container: it decides which GTM loads, which events
 are pushed to the dataLayer and in what form, and how consent reaches the container. Read it before judging
 the container's consent conditions, and list it in the source table. With `--view`, the script cross-checks the
-container: the same Google ID loaded by the Google & YouTube app and by the container, the page or a pixel
-(family 3), and a consent value the container compares to `granted` while the pixel pushes a boolean.
+container: the same Google ID loaded by the Google & YouTube app and by the container, the page or a pixel,
+the same vendor ID (Meta pixel ID, TikTok pixel code...) loaded by its app and by the container, the page or a
+pixel (family 3), and a consent value the container compares to `granted` while the pixel pushes a boolean.
+Constant variables are resolved, so an export (`{{GA4 ID}}`) is cross-checked like client code. Shopify's own
+pixels (`shopify-...`) are only counted: they carry no vendor to audit.
 
 ## 3. Where the tags are placed (axis 1)
 

@@ -781,7 +781,11 @@ class TestReadShopify(unittest.TestCase):
         ss = self.px("Server-side checkout dataLayer")
         self.assertTrue(ss["server_side"])
         self.assertFalse(ss["consent_held"])                       # SALE_OF_DATA alone does not wait for analytics/marketing
-        self.assertTrue(self.px("Meta (to confirm)")["consent_held"])
+        meta = self.px("Meta (to confirm)")
+        self.assertTrue(meta["consent_held"])
+        self.assertEqual((meta["vendor_id"], meta["vendor_id_in_page"]), ("000000000000000", False))
+        self.assertEqual(self.page["shopify_own_pixels"], 2)        # Shopify's own pixels are counted, not listed
+        self.assertFalse([p for p in self.page["pixels"] if p["id"].startswith("shopify-")])
         self.assertEqual([t["name"] for t in self.page["consent_tools"]], ["Shopify banner"])
 
     def test_pixel_code(self):
@@ -819,7 +823,22 @@ class TestReadShopify(unittest.TestCase):
         text_pixel = copy.deepcopy(self.pixel)
         text_pixel["consent"]["pushed"][0]["form"] = "text"
         self.assertFalse([f for f in self.r.cross_check(self.page, [text_pixel], self.view) if "boolean" in f["what"]])
-        self.assertEqual(len(whats), 3)
+        # the Meta app's pixel ID is also the container's Meta tag pixel ID
+        self.assertIn(("000000000000000", "same Meta ID loaded by its Shopify app and by the container"),
+                      [(f.get("id"), f["what"]) for f in found])
+        # a custom pixel's code that loads the same ID is found too
+        self.assertIn("custom pixel", [f["what"] for f in self.r.cross_check(
+            self.page, [], None, ["fbq('init', '000000000000000');"]) if f.get("id") == "000000000000000"][0])
+        self.assertEqual(len(whats), 4)
+        # an export names its variables: a constant's value counts, in a template or inline in client code
+        export = {"tags": [{"id": "4", "params": {"tagId": "{{Const - GA4 ID}}"}},
+                           {"id": "19", "params": {"tagId": "AW-{{constant:000000000}}"}}],
+                  "variables": [{"name": "Const - GA4 ID", "type": "c", "params": {"value": "G-XXXXXXXXXX"}}]}
+        self.assertEqual(sorted(f["id"] for f in self.r.cross_check(self.page, [], export) if "Google" in f["what"]),
+                         ["AW-000000000", "G-XXXXXXXXXX"])
+        # older Google app configurations put the Google tag ID under pixel_id: not a Meta pixel
+        old_google = '{"config":"{\\"pixel_id\\":\\"GT-XXXXXXX\\",\\"gtag_events\\":[]}"}'
+        self.assertEqual(self.r.app_vendor(old_google), "Google & YouTube")
 
     def test_consent_tool_signatures_not_cookie_lists(self):
         html = ('<script>var s={"cookies":[{"name":"axeptio_cookies"}],"blocklist":["static.axept.io"]};</script>'

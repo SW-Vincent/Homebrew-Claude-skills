@@ -82,11 +82,24 @@ def _ids(text):
     return sorted(set(re.findall(r"\b(GTM-[A-Z0-9]{4,10}|G-[A-Z0-9]{6,12}|AW-\d{6,12}|GT-[A-Z0-9]{6,10}|DC-\d{6,10})\b", text)))
 
 
+VENDOR_ID_KEYS = (("pixel_id", "Meta"), ("pixelCode", "TikTok"), ("tagId", "Pinterest"), ("snapPixelId", "Snapchat"))
+
+
+def app_vendor_id(conf):
+    """The vendor's own ID in an app pixel's configuration (Meta pixel ID, TikTok pixel code...)."""
+    for key, _ in VENDOR_ID_KEYS:
+        m = re.search(r'\\?"%s\\?"\s*:\s*\\?"([\w-]{6,40})' % key, conf or "")
+        if m:
+            return m.group(1)
+    return None
+
+
 def app_vendor(conf):
     c = conf or ""
-    if "google_tag_ids" in c:
+    # older configurations of the Google app put the Google tag ID under pixel_id, next to gtag_events
+    if "google_tag_ids" in c or "gtag_events" in c:
         return "Google & YouTube"
-    for key, vendor in (("pixelCode", "TikTok"), ("pixel_id", "Meta"), ("tagId", "Pinterest"), ("snapPixelId", "Snapchat")):
+    for key, vendor in VENDOR_ID_KEYS:
         if key in c:
             return vendor + " (to confirm)"
     return None
@@ -98,7 +111,11 @@ def read_page(html):
     px = _json_array(html, i) if i >= 0 else []
     base = re.search(r"storefrontBaseUrl:\s*\"([^\"]+)\"", html)
     hv = re.search(r"\"hashVersion\":\"([^\"]+)\"", html) or re.search(r"hashVersion:\s*\"([^\"]+)\"", html)
+    out["shopify_own_pixels"] = 0
     for p in px:
+        if str(p.get("id")).startswith("shopify-"):
+            out["shopify_own_pixels"] += 1      # Shopify's own pixels: nothing to audit, kept out of the list
+            continue
         kind = p.get("type")
         purposes = [x for x in (p.get("privacyPurposes") or [])]
         row = {"id": str(p.get("id")), "type": kind, "sandbox": (p.get("runtimeContext") or "").lower(),
@@ -108,21 +125,24 @@ def read_page(html):
             row["vendor"] = app_vendor(p.get("configuration"))
             row["app_id"] = p.get("apiClientId")
             row["tag_ids"] = _ids(p.get("configuration") or "") if row["vendor"] == "Google & YouTube" else []
+            row["vendor_id"] = None if row["tag_ids"] else app_vendor_id(p.get("configuration"))
         if kind == "CUSTOM":
             if base and hv:
                 row["code_url"] = "%s/web-pixels@%s/custom/web-pixel-%s@%s/sandbox/modern/" % (
                     base.group(1).rstrip("/"), hv.group(1), p.get("id"), p.get("scriptVersion"))
             row["server_side"] = bool(re.search(SERVER_SIDE, p.get("name") or "", re.I))
             row["migrated"] = "(migrated)" in (p.get("name") or "")
-        if kind == "APP" and not row.get("vendor") and str(p.get("id")) == "shopify-pixel":
-            row["vendor"] = "Shopify"
         out["pixels"].append(row)
     if i < 0:
         out["notes"].append("no pixel configuration in the page: a headless storefront (pixels then show only in the "
                             "checkout), a page that is not Shopify, or a page served without it")
     # the page outside the pixel configuration
     page = html if i < 0 else html[:i] + html[i + len(json.dumps(px)):]
-    out["tags_in_page"] = _ids(re.sub(r"webPixelsConfigList.*?\]\s*,\s*isMerchantRequest", "", html, flags=re.S))
+    outside = re.sub(r"webPixelsConfigList.*?\]\s*,\s*isMerchantRequest", "", html, flags=re.S)
+    out["tags_in_page"] = _ids(outside)
+    for row in out["pixels"]:
+        if row.get("vendor_id"):
+            row["vendor_id_in_page"] = row["vendor_id"] in outside
     out["gtm_in_page"] = [x for x in out["tags_in_page"] if x.startswith("GTM-")]
     low = html.lower()
     srcs = " ".join(re.findall(r"""<script[^>]+src=["']([^"']+)""", low) + re.findall(r"shopify://apps/([\w-]+)", low))
@@ -180,14 +200,34 @@ def read_pixel(code):
     return out
 
 
-def cross_check(page, pixels, view):
-    """Facts that need both sides: the same Google ID loaded twice, a consent value compared in the wrong form."""
+def cross_check(page, pixels, view, codes=()):
+    """Facts that need both sides: the same Google or vendor ID loaded twice, a consent value compared in the
+    wrong form. codes: the custom pixels' code, to find a vendor ID they also load."""
     found = []
+    # an export names its variables: put the value of constant variables in place ({{GA4 ID}} -> G-...)
+    consts = {v.get("name"): str((v.get("params") or {}).get("value")) for v in (view or {}).get("variables", [])
+              if v.get("type") in ("c", "constant") and (v.get("params") or {}).get("value") is not None}
+
+    def resolved(t):
+        txt = json.dumps(t.get("params"), ensure_ascii=False)
+        txt = re.sub(r"\{\{constant:([^}]+)\}\}", r"\1", txt)       # client code shows a constant inline
+        return re.sub(r"\{\{([^}]+)\}\}", lambda m: consts.get(m.group(1), m.group(0)), txt)
+    tag_texts = [resolved(t) for t in (view or {}).get("tags", [])]
+    for p in page["pixels"]:
+        vid = p.get("vendor_id")
+        if not vid:
+            continue
+        where = [w for w, hit in (("container", any(vid in t for t in tag_texts)),
+                                  ("page", p.get("vendor_id_in_page")),
+                                  ("custom pixel", any(vid in c for c in codes))) if hit]
+        if where:
+            found.append({"what": "same %s ID loaded by its Shopify app and by the %s"
+                          % ((p.get("vendor") or "vendor").replace(" (to confirm)", ""), " and the ".join(where)),
+                          "id": vid})
     app_ids = {i for p in page["pixels"] for i in p.get("tag_ids", [])}
     gtm_ids = set()
     if view:
-        for t in view.get("tags", []):
-            txt = json.dumps(t.get("params"))
+        for txt in tag_texts:
             gtm_ids |= set(_ids(txt))
             # a Google Ads tag holds the conversion ID without its AW- prefix
             gtm_ids |= {"AW-" + x for x in re.findall(r'"conversionId": "(\d{6,12})"', txt)}
@@ -220,13 +260,14 @@ def main(argv=None):
     ap.add_argument("--out")
     a = ap.parse_args(argv)
     page = read_page(open(a.page, encoding="utf-8", errors="replace").read())
-    pixels = []
+    pixels, codes = [], []
     for f in a.pixel:
-        r = read_pixel(open(f, encoding="utf-8", errors="replace").read())
+        codes.append(open(f, encoding="utf-8", errors="replace").read())
+        r = read_pixel(codes[-1])
         r["file"] = f
         pixels.append(r)
     view = json.load(open(a.view, encoding="utf-8")) if a.view else None
-    out = {"page": page, "pixel_code": pixels, "cross_check": cross_check(page, pixels, view)}
+    out = {"page": page, "pixel_code": pixels, "cross_check": cross_check(page, pixels, view, codes)}
     if a.out:
         json.dump(out, open(a.out, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
 
@@ -238,8 +279,6 @@ def main(argv=None):
     print("Consent  : %s | Customer Privacy API in the page: %s | Consent Mode default in the page: %s"
           % (tools, ", ".join(api) or "no call", "yes" if page["consent_mode_default_in_page"] else "no"))
     for p in page["pixels"]:
-        if p["id"].startswith("shopify-"):
-            continue                                     # Shopify's own pixels
         held = "held by " + "+".join(p["purposes"]) if p["consent_held"] else (
             "NO consent purpose: loads whatever the visitor chooses" if not p["purposes"] else
             "only %s: loads before the analytics/marketing choice" % "+".join(p["purposes"]))
@@ -247,6 +286,8 @@ def main(argv=None):
         extra = ""
         if p.get("tag_ids"):
             extra = " | Google tags: " + ", ".join(p["tag_ids"])
+        if p.get("vendor_id"):
+            extra = " | vendor ID: " + p["vendor_id"]
         if p.get("server_side"):
             extra += " | server-side tracking pixel"
         if p.get("migrated"):
@@ -254,6 +295,8 @@ def main(argv=None):
         print("Pixel    : %s %s (%s sandbox) %s | %s%s" % (p["type"], p["id"], p["sandbox"], label, held, extra))
         if p.get("code_url") and p.get("name") is not None:
             print("           code: " + p["code_url"])
+    if page.get("shopify_own_pixels"):
+        print("           + %d pixels of Shopify itself (shopify-...), left out: nothing to audit" % page["shopify_own_pixels"])
     for r in pixels:
         c = r["consent"]
         how = [k for k in ("customer_privacy_api", "consent_mode_default", "consent_mode_update") if c[k]]
