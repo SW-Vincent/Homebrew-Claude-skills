@@ -610,7 +610,10 @@ class TestMergeViews(unittest.TestCase):
         self.assertEqual(rows["70"]["status"], "Inactive (paused)")
         self.assertEqual(rows["60"]["category"], "To classify")
         self.assertIn("To classify", new["categories"])
-        self.assertTrue(any(s["source"] == "Interface export" for s in new["sources"]))
+        export_rows = [s for s in new["sources"] if s["source"] == "Interface export"]
+        self.assertEqual(len(export_rows), 1)
+        self.assertEqual(export_rows[0]["generated"], "2026-01-15")  # exportTime of the export, not today
+        self.assertIn(" | Pre-audit description: ", rows["30"]["notes"])
         self.assertIn(9, [x["finding"] for x in reread])
         self.assertNotIn("80", rows)  # infrastructure tags never enter the Tags sheet
         with tempfile.TemporaryDirectory() as tmp:  # the carried spec still builds

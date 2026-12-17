@@ -173,7 +173,7 @@ def carry_spec(spec, merged):
         if name and str(row.get("name", "")).startswith(UNNAMED):
             old = row["name"]
             row["name"] = name
-            row["notes"] = ((row.get("notes") or "") + (" " if row.get("notes") else "") + w["pre"] + old).strip()
+            row["notes"] = ((row.get("notes") or "") + (" | " if row.get("notes") else "") + w["pre"] + old).strip()
             changes.append({"id": tid, "change": "name", "from": old, "to": name})
         if t.get("status") == "paused" and "export" in t.get("sources", []):
             changes.append({"id": tid, "change": "paused tag now readable", "todo": "decode its parameters (Step 3)"})
@@ -185,7 +185,7 @@ def carry_spec(spec, merged):
             touched.add(tid)
         ct = consent_text(t)
         if ct and w["native"] not in (row.get("notes") or ""):
-            row["notes"] = ((row.get("notes") or "") + " " + w["native"] + ct).strip()
+            row["notes"] = ((row.get("notes") or "") + (" | " if row.get("notes") else "") + w["native"] + ct).strip()
             changes.append({"id": tid, "change": "native consent", "to": ct})
             touched.add(tid)
     added = []
@@ -208,7 +208,8 @@ def carry_spec(spec, merged):
     if not any(str(s.get("source", "")).lower().startswith(("interface export", "export")) and s.get("platform", "").split(" #")[0] == plat
                for s in spec.get("sources", [])):
         spec.setdefault("sources", []).append({"platform": plat, "container": container, "version": merged["version"],
-                                               "source": w["export"], "generated": datetime.date.today().isoformat(),
+                                               "source": w["export"],
+                                               "generated": str(exp_meta.get("export_time") or "")[:10] or datetime.date.today().isoformat(),
                                                "limits": w["limits"]})
     # findings that cite a tag whose status, consent or presence changed: to re-read
     reread = []

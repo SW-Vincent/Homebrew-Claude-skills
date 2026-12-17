@@ -111,7 +111,7 @@
       "blocker": "Marketing consent denied (blocks as long as cmp_consent does not contain marketing:true)",
       "scope": "",
       "status": "Active",
-      "notes": "ANOMALY: gated on marketing consent but only evaluated at page view. On the page where consent is first given the tag does not fire: first page view and origin of the visit lost (to confirm with a test). The same pixel is also deployed through Tag Commander (tags 111 and 132): risk of double counting."
+      "notes": "ANOMALY: gated on marketing consent but only evaluated at page view. On the page where consent is first given the tag does not fire: first page view and origin of the visit lost (to confirm with a test)."
     },
     {
       "platform": "GTM",
@@ -124,7 +124,7 @@
       "blocker": "",
       "scope": "",
       "status": "Active",
-      "notes": "ANOMALY: the same page view is sent by MTM (tag 202) to the same server and the same idSite. No consent condition here."
+      "notes": "No consent condition."
     },
     {
       "platform": "GTM",
@@ -146,7 +146,7 @@
       "category": "To identify",
       "technical_type": "Paused tag (__paused)",
       "data_sent": "Not determinable: the client code keeps no parameters of a paused tag",
-      "trigger": "Not determinable",
+      "trigger": "All Pages (gtm.js)",
       "blocker": "",
       "scope": "",
       "status": "Inactive (paused)",
