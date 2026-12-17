@@ -90,6 +90,26 @@ def read_policies(headers_text, html_text=None):
     return out
 
 
+def page_not_read(headers_text, html_text=None):
+    """None when the saved response is the page itself; otherwise why it is not (an error status, a bot
+    protection challenge): its headers are those of the error page, so nothing can be said of the policy."""
+    block = headers_text.replace("\r", "")
+    statuses = re.findall(r"(?im)^HTTP/[\d.]+ (\d{3})", block)
+    if not statuses:
+        return None
+    code = int(statuses[-1])
+    last = block[[m.start() for m in re.finditer(r"(?im)^HTTP/[\d.]+ \d{3}", block)][-1]:]
+    challenge = re.search(r"(?im)^cf-mitigated\s*:\s*challenge", last) or (
+        html_text and re.search(r"Attention Required!|challenge-platform|Just a moment\.\.\.", html_text) and code >= 400)
+    if 200 <= code < 300 and not challenge:
+        return None
+    why = "bot protection challenge" if challenge else "HTTP %d" % code
+    if challenge and code:
+        why += " (HTTP %d)" % code
+    return ("page not read: %s; the headers are those of that response, not of the page, so nothing is concluded "
+            "about its policy (read the page in a browser, then pass its headers)" % why)
+
+
 # --- matching (CSP level 3 source expressions) ----------------------------------------------------
 def _host_match(pattern, host):
     if pattern == "*":
@@ -237,8 +257,12 @@ def needs(view, google_tld):
                 for u in re.findall(r"""\.src\s*=\s*\\?["']((?:https?:)?//[^"'\\]+)""", html):
                     code_hosts.setdefault(("img-src", _norm(u)), set()).add(tid)
     for ep in view.get("server_side") or []:
-        e = _norm(ep.get("endpoint") or "")
-        if e:
+        raw = (ep.get("endpoint") or "").strip()
+        e = _norm(raw)
+        if raw and not re.match(r"(?i)^(https?:)?//", raw):
+            notes.append({"vendor": "Server-side endpoint", "note": "%r is written without protocol: checked as https://%s; "
+                          "the live check shows where the hits really go" % (raw, raw.split("/")[0])})
+        if e and urlsplit(e).hostname:
             tags = sorted({str(h.get("tag_id")) for h in ep.get("hits", [])} | set(map(str, ep.get("declared_by", []))))
             add("Server-side endpoint " + urlsplit(e).hostname, {d: [e] for d in ("img-src", "connect-src", "frame-src")}, ",".join(tags))
             DOCS["Server-side endpoint " + urlsplit(e).hostname] = GOOGLE_DOC
@@ -262,7 +286,11 @@ def needs(view, google_tld):
 
 def _norm(u):
     u = u.strip()
-    return "https:" + u if u.startswith("//") else u
+    if u.startswith("//"):
+        return "https:" + u
+    if u and not re.match(r"(?i)^[a-z][a-z0-9+.-]*://", u):
+        return "https://" + u      # a host written without protocol (e.g. a server container URL)
+    return u
 
 
 def snippet_nonce(html):
@@ -392,7 +420,12 @@ def main(argv=None):
         if len(pg) < 2:
             ap.error("--page needs URL and HEADERS_FILE")
         html = open(pg[2], encoding="utf-8", errors="replace").read() if len(pg) > 2 else None
-        pols = read_policies(open(pg[1], encoding="utf-8", errors="replace").read(), html)
+        headers = open(pg[1], encoding="utf-8", errors="replace").read()
+        unread = page_not_read(headers, html)
+        if unread:
+            out["pages"].append({"page": pg[0], "policies": [], "findings": [{"what": unread, "blocks": None}]})
+            continue
+        pols = read_policies(headers, html)
         out["pages"].append(check_page(pg[0], pols, view, products, code_hosts, html))
     if a.out:
         json.dump(out, open(a.out, "w", encoding="utf-8"), indent=1, ensure_ascii=False)

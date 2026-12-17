@@ -166,7 +166,10 @@ SIGNAL_PATTERNS = {
     ],
 }
 SIGNAL_RE = {cat: [(label, re.compile(rx)) for label, rx in items] for cat, items in SIGNAL_PATTERNS.items()}
-CONSENT_KEY_RE = re.compile(r"consent|ldu|dpo|_storage$|wait_for_update|url_?passthrough|ads_?data_?redaction", re.I)
+# ldu / dpo (Meta limited data use, data processing options) as a key or a key part only: a case-insensitive
+# search found "ldU" inside "thresholdUnits" (scroll listener setting)
+CONSENT_KEY_RE = re.compile(r"(?i:consent|_storage$|wait_for_update|url_?passthrough|ads_?data_?redaction)"
+                            r"|(?:(?<![A-Za-z])(?:ldu|dpo)|(?<![A-Z])(?:Ldu|Dpo|LDU|DPO))(?![a-z])")
 MATCHING_KEY_RE = re.compile(r"advanced.?matching|edvanced.?matching|enhanced.?conversion", re.I)
 
 
@@ -299,6 +302,19 @@ def _gtm_pairs(v):
     return out
 
 
+def _url_component(m):
+    """URL / referrer variable: the component, and for a query component the key(s) it reads. Without the key,
+    a condition such as {{url.QUERY}} equals 401 reads as the whole query string."""
+    comp = m.get("vtp_component", "URL")
+    if comp == "QUERY" and m.get("vtp_queryKey"):
+        comp += ":" + str(m.get("vtp_queryKey"))
+        if str(m.get("vtp_enableMultiQueryKeys")).lower() == "true":
+            comp += " (several keys)"
+        if str(m.get("vtp_enableIgnoreEmptyQueryParam")).lower() == "true":
+            comp += " (empty values ignored)"
+    return comp
+
+
 def _gtm_macro_desc(m, macros=None, depth=0):
     f = m.get("function", "")
     sub = macros if depth < 3 else None  # nested variables, bounded to avoid cycles
@@ -326,12 +342,10 @@ def _gtm_macro_desc(m, macros=None, depth=0):
             m.get("vtp_mode"), ": " if fields else "", fields), 220)
     if f == "__v":
         return "dataLayer:%s" % m.get("vtp_name")
-    if f == "__u":
-        return "url.%s" % m.get("vtp_component", "URL")
+    if f in ("__u", "__f"):
+        return ("url." if f == "__u" else "referrer.") + _url_component(m)
     if f == "__e":
         return "event"
-    if f == "__f":
-        return "referrer.%s" % m.get("vtp_component", "URL")
     if f == "__c":
         return "constant:%s" % m.get("vtp_value")
     if f == "__k":
@@ -341,7 +355,9 @@ def _gtm_macro_desc(m, macros=None, depth=0):
     if f == "__aev":
         return "auto-event:%s" % m.get("vtp_varType")
     if f.startswith("__cvt_"):
-        return "template-variable"
+        # the settings tell two variables of the same template apart (e.g. two configurations, two site IDs)
+        params = ", ".join("%s=%s" % (k[4:], r(v)) for k, v in sorted(m.items()) if k.startswith("vtp_"))
+        return short("template-variable %s(%s)" % (f[2:], params), 160)
     return f
 
 
@@ -350,7 +366,8 @@ def _gtm_render(v, macros, depth=0):
         if v[0] == "macro" and len(v) > 1:
             if macros is not None and isinstance(v[1], int) and v[1] < len(macros):
                 desc = _gtm_macro_desc(macros[v[1]], macros, depth)
-                if macros[v[1]].get("function") == "__jsm":  # shortened: full code in the view (variables, m<index>)
+                fn = macros[v[1]].get("function") or ""
+                if fn == "__jsm" or fn.startswith("__cvt_"):  # shortened: full code / settings in the view (variables, m<index>)
                     desc += " [m%d]" % v[1]
                 return "{{%s}}" % desc
             return "{{m%s}}" % v[1]
@@ -772,7 +789,9 @@ def gtm_client(text, include_infra):
               for k, u in sorted(suspect.items())]
     checks += conversion_rule_checks(settings)
     variables = [{"id": "m%d" % i, "type": m.get("function"), "reads": _gtm_macro_desc(m, macros),
-                  **({"code": _gtm_render(m.get("vtp_javascript"), macros)} if m.get("function") == "__jsm" else {})}
+                  **({"code": _gtm_render(m.get("vtp_javascript"), macros)} if m.get("function") == "__jsm" else {}),
+                  **({"params": {k[4:]: _gtm_render(v, macros) for k, v in sorted(m.items()) if k.startswith("vtp_")}}
+                     if str(m.get("function", "")).startswith("__cvt_") else {})}
                  for i, m in enumerate(macros)]
     meta = {"container_version": r.get("version"), "tags_total": len(tags), "tags_infrastructure": infra,
             "macros": len(macros), "predicates": len(preds), "rules": len(rules),

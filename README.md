@@ -33,6 +33,8 @@ To find the file: open the browser DevTools Network tab, reload the page and fil
 
 A workbook (**Summary** with verdicts and actions, **Findings**, **Tags**, **Consent**) and a short summary in the chat. Both follow the language of your conversation.
 
+The build script refuses an inconsistent workbook: a status outside the vocabulary, a verdict outside the scale (to fix, to decide, to watch, to confirm, to exclude, OK) or out of its order, a category missing from the list. With no active tag, its totals show 0.
+
 ⚠️ The container reading is static: what it cannot settle is marked "to confirm", with the test that settles it. Consent is often handled by the cookie banner rather than the tag manager, hence the asterisks in the workbook.
 
 ### Live check: Chrome or Playwright
@@ -51,7 +53,7 @@ The findings are grouped in six families, common cases first: the cookie banner 
 - A tag gated on consent but only evaluated at page load (page view, DOM ready...) is flagged: on the page where the visitor first accepts, it does not fire, so the first page view and the origin of the visit are lost.
 - A blocker that contradicts its own trigger, duplicates across tools, leftovers.
 - GTM Google tag settings and destination tags (October 2026 onwards): Consent Mode default, data transmission controls, events collected automatically, user-provided data, cross-domain, conversions defined in Google Ads (client code only).
-- Conditions that can never match as intended, such as a custom event `.*` with the "Use regex matching" box unchecked (GTM).
+- Conditions that can never match as intended, such as a custom event `.*` with the "Use regex matching" box unchecked (GTM). In conditions and the variable list, a URL variable on a query parameter shows its key (`{{url.QUERY:p}}`), and a custom template variable shows its settings, so two configurations of one template (two site IDs) are told apart.
 - Findings proven by the container are told apart from those that depend on settings it does not show (vendor interface, banner, site markup): the latter come with the test that settles them, which Claude can run on the live site if you agree.
 - Server-side tagging: are hits sent to a server endpoint, and which events and parameters (extra **Server-side** sheet). What the server then relays is not in the web container; part of it can be checked afterwards on the live site, since many server-side setups also leave vendor hits in the browser, sent by a web tag or returned by the server (incomplete by nature: a tag can be fully server-side; a simulated event is a real production hit, unless you accept that Claude drops the vendors' requests in the page during the test; forms are never submitted, since a real one would still reach the site's back office). The results go in the same workbook, with a **Live test** sheet: what left, step by step and per destination.
 - User-provided data: enhanced conversions, advanced matching, with the fields sent and where they are read.
@@ -61,6 +63,7 @@ The findings are grouped in six families, common cases first: the cookie banner 
 - Server-side setups with a transport tag: it is not expected to be gated on consent, and one page view per newly accepted vendor is intended. What matters is which consent list each hit carries (the cumulative one, the one of the last update, or both) and what that implies on the server, which has no page scope.
 - A GTM variable that is not set is compared as the text "undefined": a condition such as "matches `.+`" then passes. Typical case: the banner is blocked, the consent variable is never set, and tags meant for the server send straight to Google.
 - On the live site, vendors loaded by another tool rather than by the containers (a marketing automation script loading ad pixels, for example).
+- Content-Security-Policy (`check_csp.py`): a page answered by an error or a bot protection challenge is reported as not read, never as "no policy"; a server endpoint written without protocol is checked as https and flagged.
 - Vendor consent modes besides Google's: Microsoft UET, Meta, Piano Analytics (hybrid measurement), TikTok, Pinterest.
 
 ### Tests
