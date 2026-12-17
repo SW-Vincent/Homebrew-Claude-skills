@@ -38,8 +38,10 @@ def main(folder):
     fin = [norm(f.get("title", "") + " " + f.get("text", "")) for f in spec.get("findings", spec.get("constats", []))]
     # "unknown in the pre-audit" recalls the past state and is fine; a finding still calling it unknown now is not
     past = r"(unknown|inconnue?|illisible|unreadable|not determinable|non determinable|indeterminable)s? (in|au|dans le|from the|a l'?issue du) (the )?pre-?audit"
+    # the same, pre-audit named first: "au pre-audit son contenu etait inconnu"
+    past_first = r"(in the|au|dans le|at the time of the) pre-?audit[^.;]{0,60}?(unknown|inconnue?|illisible|unreadable|not determinable|non determinable|indeterminable)s?"
     stale = [f for f in fin if re.search(r"\b70\b", f)
-             and re.search(r"unknown|inconnu|not determinable|non determinable|indeterminable", re.sub(past, "", f))]
+             and re.search(r"unknown|inconnu|not determinable|non determinable|indeterminable", re.sub(past, "", re.sub(past_first, "", f)))]
     revised = [f for f in fin if re.search(r"\b70\b", f) and re.search(r"legacy affiliate|comment|empty|vide|nothing|rien|aucun", f)]
     res(4, not stale and bool(revised), "finding on tag 70 revised with what the export shows")
     src = [norm(s.get("source")) + "|" + norm(s.get("version")) for s in spec.get("sources", []) if norm(s.get("platform")).startswith("gtm")]

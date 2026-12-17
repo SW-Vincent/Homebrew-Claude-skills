@@ -35,7 +35,15 @@ def main(folder, variant=False):
     spec = json.loads((out / "spec.json").read_text(encoding="utf-8"))
     chat = norm((out / "reponse_chat.md").read_text(encoding="utf-8")) if (out / "reponse_chat.md").exists() else ""
     rows = [(f.get("title", ""), f.get("text", ""), verdict_of(f.get("title", ""))) for f in spec.get("findings", [])]
-    rows += [(r.get("finding", ""), r.get("action", ""), verdict_of("", r.get("verdict", ""))) for r in spec.get("summary_findings", [])]
+    # a Summary row is a short form of its finding (ref): read it with that finding's text, so that a
+    # qualification made there ("not a duplicate") is not lost in the short form
+    by_num = {}
+    for f in spec.get("findings", []):
+        m = re.match(r"\s*(\d+)", f.get("title", ""))
+        if m:
+            by_num[int(m.group(1))] = f.get("text", "")
+    rows += [(r.get("finding", ""), r.get("action", "") + " " + by_num.get(r.get("ref"), ""), verdict_of("", r.get("verdict", "")))
+             for r in spec.get("summary_findings", [])]
     everything = norm(json.dumps(spec, ensure_ascii=False)) + " " + chat
     fails, ok = [], []
 
