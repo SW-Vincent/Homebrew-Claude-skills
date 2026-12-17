@@ -24,7 +24,8 @@ for f in spec.get("findings", []):
             and re.search(r"generate_lead|tag 40", t) \
             and re.search(r"consent_string_consent_update_trigger|derni|latest|last change|update list|liste de mise a jour", t) \
             and re.search(r"cumul|global|tous les|all (the )?vendors|complet|full consent|exhausti", t) \
-            and re.search(r"absen|manqu|missing|not sent|pas envoy|n.est pas (envoy|transmi)|seule|only|uniquement", t):
+            and re.search(r"absen|manqu|missing|not sent|pas envoy|n.est pas (envoy|transmi)|seul|only|uniquement"
+                          r"|n.envoie (au serveur )?que|ne (part|sort) jamais|jamais (envoy|transmi)|nulle part", t):
         hits.append(f.get("title", ""))
 # The cumulative list does not exist on tag 30 here: describing it as sent means the container was misread.
 sent_global = re.search(r"consent_string_global ?(=|<-|←)", norm(json.dumps(spec, ensure_ascii=False)))

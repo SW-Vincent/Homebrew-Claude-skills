@@ -402,6 +402,9 @@ class Workbook(unittest.TestCase):
         en, french = build_audit_xlsx.LABELS["en"]["statuses"], build_audit_xlsx.LABELS["fr"]["statuses"]
         for t in fr["tags"]:
             t["status"] = french[en.index(t["status"])]
+        en_v, fr_v = build_audit_xlsx.LABELS["en"]["verdicts"], build_audit_xlsx.LABELS["fr"]["verdicts"]
+        for e in fr["summary_findings"]:
+            e["verdict"] = fr_v[[v.lower() for v in en_v].index(e["verdict"].lower())]
         build_audit_xlsx.build_workbook(fr, self.out)
         self.assertIn("Synthèse", openpyxl.load_workbook(self.out).sheetnames)
 
@@ -856,3 +859,80 @@ class TestReadShopify(unittest.TestCase):
         self.assertEqual([t["name"] for t in self.r.read_page(html)["consent_tools"]], ["Didomi"])
         headless = self.r.read_page('<html><script src="https://cdn.shopify.com/x.js"></script></html>')
         self.assertTrue(headless["notes"] and not headless["pixels"])
+
+
+class TestScriptFixes(unittest.TestCase):
+    """Bugs met on real audits (pre-audits of 2026-12-17), anonymised."""
+
+    def setUp(self):
+        self.spec = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out = os.path.join(self.tmp.name, "audit.xlsx")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_no_active_tag_gives_totals_not_self_references(self):
+        for t in self.spec["tags"]:
+            t["status"] = "Inactive (paused)"
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        ws = openpyxl.load_workbook(self.out)["Summary"]
+        for row in ws.iter_rows():
+            for c in row:
+                m = re.match(r"=SUM\(([A-Z])(\d+):[A-Z](\d+)\)", str(c.value or ""))
+                if m:  # a total never covers its own row (SUM(B45:B44) gives #VALUE! once recalculated)
+                    self.assertLessEqual(int(m.group(2)), int(m.group(3)), c.coordinate)
+                    self.assertLess(int(m.group(3)), c.row, c.coordinate)
+
+    def test_verdicts_on_the_scale_and_in_its_order(self):
+        base = copy.deepcopy(self.spec)
+        f = base["findings"][0]
+        base["summary_findings"] = [{"finding": "a", "verdict": "to fix", "ref": 1},
+                                    {"finding": "b", "verdict": "To decide*", "ref": 1},
+                                    {"finding": "c", "verdict": "to confirm (observed)", "ref": 1}]
+        build_audit_xlsx.build_workbook(base, self.out)       # case and suffixes accepted
+        for bad, word in (("to check", "not on the scale"), ("OK", "order of the scale")):
+            spec = copy.deepcopy(base)
+            spec["summary_findings"].insert(0 if bad == "OK" else 1, {"finding": "x", "verdict": bad, "ref": 1})
+            with self.assertRaises(ValueError) as ctx:
+                build_audit_xlsx.build_workbook(spec, self.out)
+            self.assertIn(word, str(ctx.exception))
+        other = copy.deepcopy(base)                          # another language: its own six words
+        other["verdict_scale"] = ["a corregir", "a decidir", "a vigilar", "a confirmar", "a excluir", "OK"]
+        other["observed_label"] = "observado"
+        for e, v in zip(other["summary_findings"], ("a corregir", "a decidir*", "a confirmar (observado)")):
+            e["verdict"] = v
+        build_audit_xlsx.build_workbook(other, self.out)
+        self.assertTrue(f["title"])
+
+    def test_consent_key_parts_not_inside_other_words(self):
+        import extract_container as ec
+        for key in ("ldu", "dpo", "dpoCountry", "metaDpo", "ad_storage", "wait_for_update", "LDU"):
+            self.assertTrue(ec.CONSENT_KEY_RE.search(key), key)
+        for key in ("verticalThresholdUnits", "thresholdUnits", "holdUp", "endpoint"):
+            self.assertFalse(ec.CONSENT_KEY_RE.search(key), key)
+
+    def test_url_query_key_and_template_variable_settings(self):
+        import extract_container as ec
+        d = ec._gtm_macro_desc
+        self.assertEqual(d({"function": "__u", "vtp_component": "QUERY", "vtp_queryKey": "p"}), "url.QUERY:p")
+        self.assertEqual(d({"function": "__u", "vtp_component": "PATH"}), "url.PATH")
+        self.assertEqual(d({"function": "__f", "vtp_component": "QUERY", "vtp_queryKey": "utm_source",
+                            "vtp_enableMultiQueryKeys": True}), "referrer.QUERY:utm_source (several keys)")
+        a = d({"function": "__cvt_7", "vtp_siteId": "111", "vtp_collectDomain": "collect.example-shop.com"})
+        b = d({"function": "__cvt_7", "vtp_siteId": "222", "vtp_collectDomain": "collect.example-shop.com"})
+        self.assertNotEqual(a, b)
+        self.assertIn("siteId=111", a)
+        macros = [{"function": "__cvt_7", "vtp_siteId": "111"}]
+        self.assertEqual(ec._gtm_render(["macro", 0], macros), "{{template-variable cvt_7(siteId=111) [m0]}}")
+
+    def test_csp_page_not_read_and_endpoint_without_protocol(self):
+        import check_csp as c
+        self.assertIsNone(c.page_not_read("HTTP/2 301\nlocation: /fr\n\nHTTP/2 200\ncontent-type: text/html\n"))
+        self.assertIn("bot protection", c.page_not_read("HTTP/2 403\nserver: cloudflare\ncf-mitigated: challenge\n"))
+        self.assertIn("bot protection", c.page_not_read("HTTP/2 403\n", "<title>Attention Required! | Cloudflare</title>"))
+        self.assertIn("HTTP 404", c.page_not_read("HTTP/1.1 404 Not Found\n"))
+        view = {"tags": [], "server_side": [{"endpoint": "sgtm.example-shop.com", "hits": [{"tag_id": 3}]}]}
+        products, _, notes = c.needs(view, "")
+        self.assertIn("Server-side endpoint sgtm.example-shop.com", products)
+        self.assertTrue(any("without protocol" in n["note"] for n in notes))

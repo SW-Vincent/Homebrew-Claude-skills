@@ -36,7 +36,11 @@ Spec schema (full example: references/example_spec.json)
     {"finding": str, "verdict": str, "action": str, "where": str, "ref": int, "highlight": bool}
     # "ref": number of the finding (1 = first of "findings") whose detail this row summarises:
     # the Detail cell then names it and links to it in the Findings sheet; "where" is added after
-    # one row per finding: verdict on one scale (e.g. OK / to watch / to fix / to confirm),
+    # one row per finding: verdict on the single scale, rows in its order (checked):
+    #   en: to fix | to decide | to watch | to confirm | to exclude | OK
+    #   fr: à corriger | à arbitrer | à surveiller | à confirmer | à exclure | OK
+    #   each may end with "*" or " (observed)" / " (observé)"; for another language, give the six
+    #   words in that order in "verdict_scale" (and "observed_label" for the word "observed")
     # the action and who takes it, the sheet where the detail is
   ],
   "kpis": [                           # qualitative key figures, added AFTER the 4 automatic ones
@@ -87,6 +91,7 @@ never as formulas.
 """
 import json
 import math
+import re
 import sys
 
 import openpyxl
@@ -171,6 +176,7 @@ LABELS = {
         "active_prefix": "Active", "inactive_prefix": "Inactive",
         "statuses": ["Active", "Active (scheduled)", "Inactive (paused)", "Inactive (expired)",
                      "Inactive (never launched)"],
+        "verdicts": ["to fix", "to decide", "to watch", "to confirm", "to exclude", "OK"], "observed": "observed",
         "too_many": "More than %d tags: raise MAX_ROW in the script.",
     },
     "fr": {
@@ -219,6 +225,7 @@ LABELS = {
                        "serveur ou son mode aperçu.",
         "active_prefix": "Actif", "inactive_prefix": "Inactif",
         "statuses": ["Actif", "Actif (planifié)", "Inactif (pausé)", "Inactif (expiré)", "Inactif (jamais lancé)"],
+        "verdicts": ["à corriger", "à arbitrer", "à surveiller", "à confirmer", "à exclure", "OK"], "observed": "observé",
         "too_many": "Plus de %d tags : augmenter MAX_ROW dans le script.",
     },
 }
@@ -265,11 +272,26 @@ def validate_spec(spec, L):
         for n, r in enumerate(live.get("rows") or [], start=1):
             if not r.get("step") or len(r.get("cells") or []) != len(cols):
                 errors.append("live_test row #%d: 'step' and one cell per column (%d) are required" % (n, len(cols)))
+    scale = spec.get("verdict_scale") or L["verdicts"]
+    observed = spec.get("observed_label") or L["observed"]
+    ranks = []
     for n, e in enumerate(spec.get("summary_findings") or [], start=1):
-        if not e.get("finding") or not e.get("verdict"):
-            errors.append("summary_findings #%d: 'finding' and 'verdict' are required" % n)
         if e.get("ref") and not (isinstance(e["ref"], int) and 1 <= e["ref"] <= len(_findings(spec))):
             errors.append("summary_findings #%d: 'ref' must be the number of a finding (1..%d)" % (n, len(_findings(spec))))
+        if not e.get("finding") or not e.get("verdict"):
+            errors.append("summary_findings #%d: 'finding' and 'verdict' are required" % n)
+            continue
+        # case aside (a cell may start with a capital, as in the example spec)
+        base = re.sub(r"\s*\(%s\)$" % re.escape(observed), "", re.sub(r"\s*\*$", "", str(e["verdict"]).strip()),
+                      flags=re.I).lower()
+        if base not in [s.lower() for s in scale]:
+            errors.append("summary_findings #%d: verdict %r is not on the scale %s (suffixes: '*', ' (%s)')"
+                          % (n, e["verdict"], scale, observed))
+        else:
+            ranks.append(([s.lower() for s in scale].index(base), n))
+    if [r for r, _ in ranks] != sorted(r for r, _ in ranks):
+        errors.append("summary_findings: rows must follow the order of the scale %s (now: %s)"
+                      % (scale, ", ".join(scale[r] for r, _ in ranks)))
     for n, k in enumerate(spec.get("kpis", []), start=1):
         if not k.get("label"):
             errors.append("kpis #%d: 'label' is required" % n)
@@ -438,7 +460,7 @@ def _build_summary(wb, spec, platforms, L):
         r += 1
     ws.cell(row=r, column=1, value=L["total"]).font = BOLD_BODY_FONT
     for col, letter in ((2, "B"), (3, "C"), (4, "D")):
-        c = ws.cell(row=r, column=col, value="=SUM(%s%d:%s%d)" % (letter, first, letter, r - 1))
+        c = ws.cell(row=r, column=col, value="=SUM(%s%d:%s%d)" % (letter, first, letter, r - 1) if r > first else 0)
         c.font, c.alignment = BOLD_BODY_FONT, CENTER
     if unknown:
         r += 1
@@ -460,7 +482,8 @@ def _build_summary(wb, spec, platforms, L):
                 c.alignment = CENTER
         r += 1
     ws.cell(row=r, column=1, value=L["total"]).font = BOLD_BODY_FONT
-    tot = ws.cell(row=r, column=2, value="=SUM(B%d:B%d)" % (first, r - 1))
+    # no active tag: no row above, and SUM(Bn:Bn-1) would reference its own cell (#VALUE! after recalculation)
+    tot = ws.cell(row=r, column=2, value="=SUM(B%d:B%d)" % (first, r - 1) if r > first else 0)
     tot.font, tot.alignment = BOLD_BODY_FONT, CENTER
 
     for col, w in {"A": 58, "B": 26, "C": 16, "D": 22, "E": 16, "F": 60}.items():
