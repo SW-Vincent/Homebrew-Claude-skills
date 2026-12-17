@@ -84,6 +84,11 @@ and help them find the URLs, and the last resort: `references/getting_sources.md
 `www.googletagmanager.com`, often a server-side hosting loader): audit the file the page really loads
 and compare its version with Google's `gtm.js?id=` file (`references/getting_sources.md`).
 
+**A Shopify store** (`cdn.shopify.com`, `webPixelsConfigList` in the page): GTM often runs in a custom pixel,
+not in the page, and Shopify's pixel manager decides when it loads. The page HTML and the code of the custom
+pixels (public, at their sandbox address) are sources too: read them with `scripts/read_shopify.py`, and
+`references/shopify.md` for what to conclude.
+
 When several sources describe the same container (client code + export), first check that the
 version is identical (`resource.version` / `containerVersionId` for GTM, `revision` for MTM).
 
@@ -135,19 +140,10 @@ category, data sent and anomalies remain your job.
 Then read the platform reference (`references/`). If the script does not recognise the format,
 say so and ask for the right file instead of guessing.
 
-**Two levels of one version.** A pre-audit (client code) is often followed by a full audit (export)
-of the same container, and the two complete each other: the export brings names and the parameters
-of paused tags; the client code brings what the export lacks (infrastructure tags, destination
-tags, Google tag settings made on the Google Ads side, conditions of conversions defined in Google
-Ads). Join key: `Platform` + `Tag ID` (GTM `tag_id` = `tagId`, MTM `id` = `idtag`, Tag Commander ID
-of the `executeTag`). Do not rewrite the join: extract both files with `--all --out`, then run
-`scripts/merge_views.py client.json export.json --out merged.json`, with `--spec pre_audit.json
---spec-out full.json` to carry a pre-audit forward. It refuses two different versions (ask for the
-export of the published version), fills the real names, flags the paused tags now readable, adds
-the tags the pre-audit could not see, reports any difference between the two files (native consent
-is in both: a difference means they are not the same version), and lists the findings that cite a
-changed tag: re-read those, then reword triggers, blockers and the scope limits with what the
-export shows.
+**Two levels of one version.** A pre-audit (client code) and a full audit (export) of the same
+version complete each other. Do not rewrite the join: extract both files with `--all --out`, then
+run `scripts/merge_views.py` (what it checks, carries over and asks you to re-read:
+`references/getting_sources.md`, "Two levels of one version").
 
 ## Step 3. Decode each tag
 
@@ -264,6 +260,7 @@ audit.
 A CMP usually only publishes consent variables, events and sometimes Google Consent Mode; the tags
 still have to read them (exception: tarteaucitron in its basic setup loads the tags itself). For
 each tag, find what holds it until consent, and whether it reads what the CMP really publishes.
+- **On Shopify**, a pixel's declared purposes and the Customer Privacy API decide first (`references/shopify.md`).
 - **Tags with no consent gating**, or gated on a category the banner does not give their vendor (or
   not gated on one it does give): a gap between what the visitor is told and what runs, in either
   direction, never "stricter". Read the banner's detail (categories or purposes, vendors, cookies)
@@ -289,7 +286,8 @@ Detection: the container, then the live check's consent states, partial choice a
 
 ### 2. Google Consent Mode: Advanced or Basic, was the question asked?
 Advanced is often what is in place simply because it takes no effort (the tags fire and Consent
-Mode adapts them): say which one is implemented, per product, with proof.
+Mode adapts them): say which one is implemented, per product, with proof; when the container proves
+it, the choice between them is the client's: "to decide", with what each one changes.
 - **Signals in the container**: verdict Basic, Advanced or Mixed, with proof; a default in the
   Google tag settings counts like a default tag. **No signal**: two scenarios, with asterisk (Google
   tags not gated: consent defect or Basic handled by the CMP; Google tags gated: the old way or
@@ -305,19 +303,22 @@ Basic or Advanced is judged on the states before the choice and after a refusal,
 "accept all" (`references/live_check.md`, step 2).
 
 ### 3. Scattered tags and duplicates
-Tags come from several places: the tag manager(s), code hard-coded in the page, a third-party tool
-that loads its own pixels (a marketing automation script loading LinkedIn), the CMP itself
-(tarteaucitron). Tie every vendor request to what loaded it, then look for duplicates.
-- **The same vendor from two places**: the same pixel or the same `matomoUrl` + `idSite` in two
-  tools, a vendor loaded hard-coded and by the tag manager, several tools sending the same event,
-  consent honoured in one place and not the other. A duplicate load is "to fix" even when nothing
-  is tracked twice or before consent (the vendor's own consent may hold it): say it is not
-  critical, and why, rather than lowering the verdict.
-- **Destinations nobody lists**: a vendor absent or paused in the containers but seen on the site
-  (report it as a scattered tag pushed by another solution, with the consent it really follows); a
-  GA4 loaded by a Universal Analytics property (connected site tags).
-- **Leftovers**: active Universal Analytics tags are "to watch" and the user is asked whether they
-  are kept on purpose (they often are), even when their effects are observed; paused tags whose
+Tags come from several places: the tag manager(s), code hard-coded in the page, a tool loading its
+own pixels (marketing automation, chat, CMS or shop app), the CMP itself (tarteaucitron). Tie every
+vendor request to what loaded it, then apply two rules.
+- **Scattered tags**: tags loaded from more than one source are a bad practice, same vendor or not
+  (worse with the same vendor): nobody sees them all, errors multiply over time, and more people
+  reach some tags while fewer reach them all. "To watch", action: one source, the site's tag
+  manager. Not extra sources: the tag manager's snippet, the CMP, the Shopify pixel carrying the tag
+  manager. A vendor absent from the containers but seen on the site is one (say what consent it
+  really follows), and so is a GA4 loaded by a Universal Analytics property (connected site tags).
+  When reducing the sources means a trade-off (a platform's own integration against the tag
+  manager), that trade-off is a separate "to decide" finding.
+- **Duplicates**: the same tag with the same ID loaded twice (two tools, hard-coded and in the tag
+  manager, several tools sending the same event) is "to fix" whatever its origin, even when nothing
+  is tracked twice or before consent: say it is not critical, and why, rather than lower the verdict.
+- **Leftovers**: active Universal Analytics tags are "to decide": kept on purpose or not (they often
+  are), even when their effects are observed; paused tags whose
   trigger still exists, expired MTM tags, never-launched Tag Commander tags, listeners and trigger
   groups no tag uses (listed by the script).
 Detection: the live check's unfiltered inventory and the initiator of each request.
@@ -338,7 +339,7 @@ identifiers, URL, user data, without the server's consent filtering), even with 
 - **What is not a finding**: the transport tag itself needs no consent gating (the server receives
   the consent state with each hit and decides vendor by vendor); a hit reaching the endpoint before
   any choice, after a refusal, or after a choice unrelated to Google is not a defect, and partial
-  gating of the transport is a design choice to describe.
+  gating of the transport is a design choice: "to decide", described with what it changes.
 `ANOMALY` when the container shows the event can fire first; detection by the live check's **CMP
 blocked** test (`references/live_check.md`), method in `references/server_side_user_data_consent_apis.md`
 section 2.
@@ -383,6 +384,14 @@ These rules apply to every family.
   not show (the page, a vendor's interface, the CMP's behaviour, an attribute specific to the
   client's environment), write "to confirm" with the test that settles it, and ask the user, who
   often knows.
+- **Families combine.** One observation can fall under several families: the most severe verdict
+  sets its level, and the finding says which problem gives it (scattered tags whose consent differs
+  from one source to another are "to fix" through family 1, not because they are scattered).
+- **"To decide" stands apart.** When the facts are established and the choice is the client's,
+  between options that each cost something, the verdict is "to decide" (unlike "to confirm", no
+  test settles it): lay out the options and what each loses, without imposing one. It is off the
+  severity scale: never merged into another finding, always its own Summary row, and a fix that
+  depends on it (which copy of a duplicate to remove) points to it in its action.
 - **Test before fix.** For a "to confirm", the action opens with the test; a fix is only offered as
   conditional ("if confirmed, ..."). When a live check is run, every "to confirm" that a browser
   test can settle is tested before delivery; what remains is what the browser cannot see (the
@@ -410,12 +419,14 @@ the audit: plain words, no bare cross-reference ("finding 5" alone), no unexplai
    what could not be read, what was tested and what was not; also shown at the top of the Findings
    sheet: limits are framing, not findings), then "In short: verdicts and actions" (`summary_findings` key: one row per
    finding, verdict on the workbook's single scale, rows ordered that way: **to fix** (a defect
-   the container or a test proves; `ANOMALY` in a tag's Notes), **to watch** (a point of attention,
+   the container or a test proves; `ANOMALY` in a tag's Notes), **to decide** (a choice that is the
+   client's, options laid out; listed right after "to fix", since fixes often wait on it), **to
+   watch** (a point of attention,
    such as personal data sent to the client's own endpoint), **to confirm** (depends on what was
    not seen, with the test that settles it), **to exclude** (test hits), **OK** (for what the
    container cannot settle, only after an observation; what the container alone proves sound is
    described in the finding's text, under the verdict it deserves, not marked OK). In French: **à
-   corriger**, **à surveiller**, **à confirmer**, **à exclure**, **OK**, and `ANOMALIE` in the Notes.
+   corriger**, **à arbitrer**, **à surveiller**, **à confirmer**, **à exclure**, **OK**, and `ANOMALIE` in the Notes.
    Findings, Notes and the live check use the same words. A vendor fed only by the server (pixels
    the server returns, a cookie it sets) is not a container tag: it goes in the Server-side sheet
    (notes) and the Live test sheet, not in Tags. Then the action, and `ref`, the number of the finding it summarises: the Detail
@@ -444,22 +455,11 @@ counts container tags: give each one a Consent row with the platform "Page (outs
 ("Page (hors conteneurs)" in French), and a finding when it matters. In a French workbook the
 live check sheet is named "Test réel"; "Server-side" keeps its name.
 
-Consent values ending with `*` (Consent sheet columns, key figures) automatically display the
-asterisk legend in the workbook (Consent sheet, and Summary when a Summary value uses it). A custom text is possible with the
-`consent_asterisk_note` key of the spec. After a live check, the default legend (verdict from the
-container alone, without a real test) is no longer true: set `consent_asterisk_note` to what the
-asterisk then means (not observable from the browser, such as what the server relays).
+Consent values ending with `*` display the asterisk legend automatically (custom text:
+`consent_asterisk_note`; after a live check, see `references/live_check.md`, "In the workbook").
 
-**A live check goes in the same workbook**, never in a separate answer: what was tested, what was
-not and why go in `scope_limits`; a **Live test** sheet (`live_test`
-key: one row per step and consent state, one column per destination, saying what left and from
-where: browser tag, pixel returned by the server, nothing; `column_groups` separates what the
-server triggers, seen only through browser clues, from what browser tags send, read in full in the
-container), what was observed in the Server-side and
-Consent rows (marked "observed"), and findings. Each observation is tied to the tag or logic that
-causes it and gets a verdict on the same scale. List the test hits sent to production with their
-time, so the user can exclude them: one finding "to exclude" in short, the detail per run in the
-Live test sheet.
+**A live check goes in the same workbook**, never in a separate answer: what goes where (scope limits, Live test
+sheet, observed rows, test hits to exclude) is in `references/live_check.md`, "In the workbook".
 
 If several containers of the same platform are audited, suffix the `Platform` value (`GTM #2`) and
 add one source row per container.
@@ -497,7 +497,9 @@ choice in the banner). It is what a client reads before opening the file.
 - `scripts/live_playwright.py`: live check in headless Chrome from the cloud (full HAR and JSON
   record, unfiltered inventory, cookies set by the server, egress country, Didomi country override).
 - `references/getting_sources.md`: getting the container file from a URL or an ID, helping the user
-  find it, a container loaded from the client's own domain.
+  find it, a container loaded from the client's own domain, joining a pre-audit and a full audit.
+- `references/shopify.md`: Shopify stores: tags in pixels, purposes, Customer Privacy API, the consent tool.
+- `scripts/read_shopify.py`: reads a Shopify page and the code of its custom pixels, cross-checks the container.
 - `references/csp.md`: Content-Security-Policy: reading the policies, what GTM does under a nonce or
   `'strict-dynamic'` policy, vendors' requirements with their sources.
 - `scripts/check_csp.py`: compares the policies of the site's pages with what the container needs.

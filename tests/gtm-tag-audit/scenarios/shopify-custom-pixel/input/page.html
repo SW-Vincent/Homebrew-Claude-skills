@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Example Shop</title>
+<!-- Anonymised example of a Shopify storefront page: only the parts the audit reads are kept. -->
+<script>var Shopify = Shopify || {};
+Shopify.shop = "example-shop.myshopify.com";
+Shopify.country = "FR";
+Shopify.currency = {"active":"EUR","rate":"1.0"};
+</script>
+<link rel="stylesheet" href="https://cdn.shopify.com/s/files/1/0000/0000/t/1/assets/base.css">
+<script id="web-pixels-manager-setup">(function(){var wpmLoader=function(){/* Shopify's loader, omitted */};wpmLoader({shopId: 1,storefrontBaseUrl: "https://www.example-shop.com",extensionsBaseUrl: "https://extensions.shopifycdn.com/cdn/shopifycloud/web-pixels-manager",surface: "storefront-renderer",webPixelsConfigList: [{"id": "1000000001", "configuration": "{\"config\": \"{\\\"google_tag_ids\\\": [\\\"G-XXXXXXXXXX\\\", \\\"AW-000000000\\\", \\\"GT-XXXXXXX\\\"], \\\"target_country\\\": \\\"FR\\\"}\"}", "eventPayloadVersion": "v1", "runtimeContext": "OPEN", "scriptVersion": "0000000000000000000000000000aaaa", "type": "APP", "apiClientId": 1780363, "privacyPurposes": []}, {"id": "1000000002", "configuration": "{\"pixel_id\": \"000000000000000\", \"pixel_type\": \"facebook_pixel\"}", "eventPayloadVersion": "v1", "runtimeContext": "OPEN", "scriptVersion": "0000000000000000000000000000bbbb", "type": "APP", "apiClientId": 2329312, "privacyPurposes": ["ANALYTICS", "MARKETING", "SALE_OF_DATA"]}, {"id": "2000000001", "eventPayloadVersion": "1", "runtimeContext": "LAX", "scriptVersion": "7", "type": "CUSTOM", "privacyPurposes": [], "name": "GTM"}, {"id": "2000000002", "eventPayloadVersion": "1", "runtimeContext": "LAX", "scriptVersion": "3", "type": "CUSTOM", "privacyPurposes": ["SALE_OF_DATA"], "name": "Server-side checkout dataLayer"}, {"id": "shopify-app-pixel", "configuration": "{}", "eventPayloadVersion": "v1", "runtimeContext": "STRICT", "scriptVersion": "0001", "apiClientId": "shopify-pixel", "type": "APP", "privacyPurposes": ["ANALYTICS", "MARKETING"]}, {"id": "shopify-custom-pixel", "eventPayloadVersion": "v1", "runtimeContext": "LAX", "scriptVersion": "0001", "apiClientId": "shopify-pixel", "type": "CUSTOM", "privacyPurposes": ["ANALYTICS", "MARKETING"]}],isMerchantRequest: false,initData: {"shop":{"name":"Example Shop","countryCode":"FR"}}},"https://www.example-shop.com/cdn","0000example0000hash",{"modern":"","legacy":""},{"shopId":"1","storefrontBaseUrl":"https:\/\/www.example-shop.com","hashVersion":"0000example0000hash","publish":"custom"});})();</script>
+<script async src="https://www.example-shop.com/cdn/shopifycloud/privacy-banner/storefront-banner.js"></script>
+<style>#shopify-pc__banner { position: fixed; }</style>
+<script>document.addEventListener("visitorConsentCollected", function (e) { /* theme listener */ });</script>
+</head>
+<body><main>Home</main>
+<!-- Meta Pixel Code (theme.liquid) -->
+<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window, document,'script','https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '111111111111111');
+fbq('track', 'PageView');
+</script>
+<!-- End Meta Pixel Code -->
+</body>
+</html>

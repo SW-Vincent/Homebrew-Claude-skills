@@ -241,3 +241,20 @@ written `live_playwright.py` below.
    differently in a headless browser (no hit where one is expected: confirm in Chrome before
    calling it a defect); no user sign-in, so no GTM web Preview; nothing is seen on screen unless
    you take a screenshot.
+
+## In the workbook
+
+After a live check, the default asterisk legend (verdict from the container alone, without a real test) is
+no longer true: set `consent_asterisk_note` to what the asterisk then means (not observable from the
+browser, such as what the server relays).
+
+**A live check goes in the same workbook**, never in a separate answer: what was tested, what was
+not and why go in `scope_limits`; a **Live test** sheet (`live_test`
+key: one row per step and consent state, one column per destination, saying what left and from
+where: browser tag, pixel returned by the server, nothing; `column_groups` separates what the
+server triggers, seen only through browser clues, from what browser tags send, read in full in the
+container), what was observed in the Server-side and
+Consent rows (marked "observed"), and findings. Each observation is tied to the tag or logic that
+causes it and gets a verdict on the same scale. List the test hits sent to production with their
+time, so the user can exclude them: one finding "to exclude" in short, the detail per run in the
+Live test sheet.

@@ -17,6 +17,8 @@ Several tag managers can be audited side by side in one workbook, with duplicate
 
 When a page of the site sends a **Content-Security-Policy**, Claude reads it from the response headers of each production host and compares it with what the container needs (`check_csp.py`): the hosts each product requires according to the vendor's own documentation, custom HTML tags blocked by a nonce policy, Custom JavaScript variables left empty without `'unsafe-eval'`. A blocked destination is "to confirm" until the live check shows the violation in the console.
 
+On a **Shopify** store, GTM often runs in a custom pixel rather than in the page, and Shopify decides when it loads. Claude reads the page and the code of its custom pixels (`read_shopify.py`): which pixels load before any choice (no consent purpose declared), what the pixel pushes to the container and in which form, the sources that load tags besides GTM (apps, theme, other pixels) and an app loading the same IDs as GTM (Google & YouTube, Meta, TikTok...), and which consent tool drives Shopify's Customer Privacy API (Shopify's banner, a CMP app, an external CMP).
+
 **Model**: use a strong model with high reasoning effort. Tested with good results on Opus 5.5 at high effort; Sonnet at medium effort gave poor results. Claude says so before starting if it runs on a lighter setting.
 
 ### Usage
@@ -44,7 +46,7 @@ Either way, a test that does not reach the intended state (a consent choice the 
 
 ### Checks made for you
 
-The findings are grouped in six families, common cases first: the cookie banner is in place but consent is not applied (including when the banner fails to load, a test always made); Google Consent Mode, Basic or Advanced; tags scattered across tools and duplicates (a vendor loaded twice is "to fix", even when nothing is tracked twice); server-side tags that reach Google instead of the server; the scope of the consent variables sent to a server container; configuration errors the container proves on its own. In more detail:
+The findings are grouped in six families, common cases first: the cookie banner is in place but consent is not applied (including when the banner fails to load, a test always made); Google Consent Mode, Basic or Advanced; tags scattered across tools and duplicates (tags loaded from more than one source are a bad practice, "to watch", with one source recommended, the tag manager; the same tag loaded twice is "to fix", even when nothing is tracked twice); server-side tags that reach Google instead of the server; the scope of the consent variables sent to a server container; configuration errors the container proves on its own. One finding can belong to several families: the most severe verdict sets its level. A choice that belongs to the client (Consent Mode Advanced or Basic, Universal Analytics kept or not, a platform's own app against the tag manager) is "to decide": its own finding, with the options and what each loses, never merged into another. In more detail:
 
 - A tag gated on consent but only evaluated at page load (page view, DOM ready...) is flagged: on the page where the visitor first accepts, it does not fire, so the first page view and the origin of the visit are lost.
 - A blocker that contradicts its own trigger, duplicates across tools, leftovers.
@@ -69,7 +71,7 @@ python -m unittest discover -s tests/gtm-tag-audit
 
 The tests run both scripts on the anonymised example containers (`gtm-tag-audit/references/examples/`). Run them after any change to a script.
 
-`tests/gtm-tag-audit/scenarios/` holds end-to-end scenarios for a fresh conversation: each has an anonymised container (`input/`), the prompt to give (`prompt.md`), what the audit must and must not say (`expected.md`) and a `check.py` that reads the workbook produced. They cover a server-side transport tag sending one page view per vendor, a consent setup sending only the update list or only the cumulative list, a pre-audit turned into a full audit with the export of the same version, and a ticketing page whose Content-Security-Policy blocks Google Ads conversions. Before publishing a change, run them with the previous version and the new one, twice each, and compare with `compare_runs.py` (method in `tests/gtm-tag-audit/scenarios/README.md`).
+`tests/gtm-tag-audit/scenarios/` holds end-to-end scenarios for a fresh conversation: each has an anonymised container (`input/`), the prompt to give (`prompt.md`), what the audit must and must not say (`expected.md`) and a `check.py` that reads the workbook produced. They cover a server-side transport tag sending one page view per vendor, a consent setup sending only the update list or only the cumulative list, a pre-audit turned into a full audit with the export of the same version, a ticketing page whose Content-Security-Policy blocks Google Ads conversions, and a Shopify store whose GTM runs in a custom pixel. Before publishing a change, run them with the previous version and the new one, twice each, and compare with `compare_runs.py` (method in `tests/gtm-tag-audit/scenarios/README.md`).
 
 ## matomo-mcp
 

@@ -217,7 +217,8 @@ ID prefixes of a `googtag` (parameter `tagId` / `vtp_tagId`):
 |---|---|
 | `G-` | Google Analytics 4 |
 | `AW-` | Google Ads |
-| `DC-` / `GT-` | Campaign Manager 360, Display & Video 360 (Floodlight via gtag) |
+| `GT-` | a Google tag (Google gives this prefix to every newly created Google tag): read its destinations to know the products |
+| `DC-` | Campaign Manager 360, Display & Video 360 (Floodlight via gtag) |
 | `GTM-` | another GTM container |
 
 Since October 2026, GTM offers destination tags (Google Analytics, Google Ads, Floodlight) that carry

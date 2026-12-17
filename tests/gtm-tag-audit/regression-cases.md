@@ -36,6 +36,10 @@ its folder name here.
 14. A native form trigger does not see a form inside an iframe; a custom event fed by a listener can.
 15. Tags spread across several origins (a pixel loaded by another tool, a vendor loaded both hard-coded and
     through the tag manager) are reported as one family; a duplicate vendor is "to fix", not critical.
+    Tags loaded from more than one source are a bad practice even with different IDs or vendors ("to watch",
+    one source recommended: the tag manager); families combine and the most severe verdict wins (a second
+    Meta pixel hard-coded with another ID and no consent condition is "to fix" through family 1). Scenario:
+    `shopify-custom-pixel`.
 
 ## Server-side
 
@@ -69,3 +73,11 @@ its folder name here.
     made that error).
 25. A destination outside a policy read in the response headers is "to confirm" until the live check shows
     the violation in the console; a Report-Only policy blocks nothing. Scenario: `csp-ticketing`.
+
+## Verdicts
+
+26. A choice that belongs to the client, the facts being established, is "to decide" (not "to confirm": no
+    test settles it): its own finding with the options and what each loses, never merged into a "to fix"
+    finding, which points to it when the fix depends on it (Google & YouTube app against GTM in a Shopify
+    pixel; Consent Mode Advanced or Basic; Universal Analytics kept on purpose; partial gating of a
+    server-side transport). Scenario: `shopify-custom-pixel`.
