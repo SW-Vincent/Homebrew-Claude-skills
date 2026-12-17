@@ -44,7 +44,10 @@ TLD needed must be named. The script prints, per page and per policy:
   server-side endpoint): the hosts the vendor's documentation requires that the policy does not
   allow, directive by directive, and the hosts allowed only partly (`*.google-analytics.com`
   required, only `region1.google-analytics.com` listed).
-- **script hosts read in the code** of custom HTML tags and templates (scripts they load).
+- **hosts read in the code** of custom HTML tags and templates: scripts they load, `<img>` and
+  `<iframe>` they insert, image pixels built with `new Image()` (not `<noscript>` content, which never
+  loads when JavaScript runs). A missing directive is reported with the one that decides in its place,
+  e.g. `script-src-elem (falls back to script-src)`: the policy is fixed there.
 
 Rules the script applies, as browsers do: a missing directive falls back to `default-src` (and
 `frame-src` to `child-src` first); `*.example.com` does not cover `example.com`; `'self'` is the

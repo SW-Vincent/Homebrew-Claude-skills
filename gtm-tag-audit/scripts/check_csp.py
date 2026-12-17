@@ -225,10 +225,17 @@ def needs(view, google_tld):
             code_hosts.setdefault(("script-src-elem", _norm(u)), set()).add(tid)
         if ty in ("html",):
             html = json.dumps(t.get("params"), ensure_ascii=False)
-            for attrs in re.findall(r"<script\b([^>]*)>", html, re.I):      # scripts only: an <img> is not a script
-                for u in re.findall(r"""(?:data-gtmsrc|src)\s*=\s*\\?["']([^"'\\]+)""", attrs, re.I):
-                    if u.startswith("http") or u.startswith("//"):
-                        code_hosts.setdefault(("script-src-elem", _norm(u)), set()).add(tid)
+            # <noscript> content never loads when JavaScript runs (which a GTM tag implies)
+            html = re.sub(r"<noscript\b.*?</noscript>", "", html, flags=re.I | re.S)
+            literal = r"""(?:data-gtmsrc|src)\s*=\s*\\?["']((?:https?:)?//[^"'\\]+)"""
+            for el, directive in (("script", "script-src-elem"), ("img", "img-src"), ("iframe", "frame-src")):
+                for attrs in re.findall(r"<%s\b([^>]*)>" % el, html, re.I):
+                    for u in re.findall(literal, attrs, re.I):
+                        code_hosts.setdefault((directive, _norm(u)), set()).add(tid)
+            # image pixels built in JavaScript: new Image() then .src = "https://..."
+            if re.search(r"new\s+Image\s*\(", html):
+                for u in re.findall(r"""\.src\s*=\s*\\?["']((?:https?:)?//[^"'\\]+)""", html):
+                    code_hosts.setdefault(("img-src", _norm(u)), set()).add(tid)
     for ep in view.get("server_side") or []:
         e = _norm(ep.get("endpoint") or "")
         if e:
@@ -288,6 +295,11 @@ def js_variables(view):
 
 
 # --- comparison -----------------------------------------------------------------------------------
+def _label(directive, applied):
+    """The directive needed, and the one of the policy that decides it when it falls back (to fix the policy)."""
+    return directive if not applied or applied == directive else "%s (falls back to %s)" % (directive, applied)
+
+
 def _probe(src):
     """A URL standing for a requirement: *.x.com is probed with a subdomain no policy lists by name."""
     return urlsplit(src.replace("://*.", "://csp-probe-subdomain."))
@@ -341,17 +353,17 @@ def check_page(url, policies, view, products, code_hosts, html=None):
                         continue
                     if not ok:
                         named = "*." in s and any(x.lower().endswith(s.split("*.")[1]) for x in (effective(pol["directives"], d)[1] or []))
-                        (partial if named else missing).setdefault(d, []).append(s.replace("https://", ""))
+                        (partial if named else missing).setdefault(_label(d, name), []).append(s.replace("https://", ""))
             if missing or partial:
                 f = dict(pre, what=prod, tags=p["tags"], source=DOCS.get(prod, ""), missing=missing)
                 if partial:
                     f["partial"] = {d: [x + " (only some subdomains listed)" for x in v] for d, v in partial.items()}
                 res["findings"].append(f)
         for (d, u), tags in sorted(code_hosts.items()):
-            ok, _ = url_allowed(pol, d, urlsplit(u), page)
+            ok, name = url_allowed(pol, d, urlsplit(u), page)
             if ok is False:
-                res["findings"].append(dict(pre, what="script host read in the code", tags=sorted(tags), directive=d,
-                                            missing={d: [urlsplit(u).hostname]}))
+                res["findings"].append(dict(pre, what="host read in the code", tags=sorted(tags), directive=d,
+                                            missing={_label(d, name): [urlsplit(u).hostname]}))
     # a report-only policy blocks nothing: one line saying what it would block if it were enforced
     collapsed, ro = [], {}
     for f in res["findings"]:

@@ -713,6 +713,10 @@ class TestCheckCsp(unittest.TestCase):
         by = {f["what"]: f for f in res["findings"]}
         self.assertIn("www.googleadservices.com", by["Google Ads"]["missing"]["connect-src"])
         self.assertIn("www.google.fr", by["Google Ads"]["missing"]["img-src"])
+        # a policy without script-src-elem: the directive that decides is named, to fix the right one
+        res2, _ = self.run_page("HTTP/2 200\ncontent-security-policy: default-src 'self'\n")
+        ads2 = [f for f in res2["findings"] if f["what"] == "Google Ads"][0]
+        self.assertIn("script-src-elem (falls back to default-src)", ads2["missing"])
         self.assertIn("*.google-analytics.com (only some subdomains listed)", by["Google Analytics 4"]["partial"]["connect-src"])
         # the server-side endpoint of the example (sgtm subdomain) must be listed by name
         ss = [f for f in res["findings"] if f["what"].startswith("Server-side endpoint")][0]
@@ -735,3 +739,15 @@ class TestCheckCsp(unittest.TestCase):
              '/* see https://matomo.org/faq/general/faq_146/ */</script>'}}], "variables": [], "server_side": []}
         products, _, _ = self.c.needs(v, "")
         self.assertEqual(list(products), ["Matomo (analytics.example-shop.com)"])
+
+    def test_image_pixels_and_noscript_in_custom_html(self):
+        # tag 60 of the example builds an image pixel in JavaScript (new Image().src)
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: img-src 'self'\n")
+        f = [x for x in res["findings"] if x["what"] == "host read in the code"]
+        self.assertEqual([(x["tags"], x["missing"]) for x in f], [(["60"], {"img-src": ["pixel.display-network-example.net"]})])
+        v = {"tags": [{"id": "7", "type": "__html", "status": "active", "params": {"vtp_html":
+             '<noscript><img src="https://px.vendor-example.com/n.gif"></noscript><img src="https://px2.vendor-example.com/i.gif">'}}],
+             "variables": [], "server_side": []}
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: img-src 'self'\n", view=v)
+        hosts = [h for x in res["findings"] if x["what"] == "host read in the code" for h in x["missing"]["img-src"]]
+        self.assertEqual(hosts, ["px2.vendor-example.com"])
