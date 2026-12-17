@@ -10,6 +10,8 @@ import json, re, sys, unicodedata
 from pathlib import Path
 
 
+NOT_AMBIGUOUS = r"(pas d.|sans |aucune |no |not |un)ambigu\w*|n.(est|a) pas (d.)?ambigu\w*|not ambiguous"
+
 def norm(s):
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
     return re.sub(r"\s+", " ", s)
@@ -71,8 +73,11 @@ def main(folder, variant=False):
          "3b. cumulative and update consent strings both described")
     for title, text, v in ([] if variant else rows):
         t = norm(title + " " + text)
-        if re.search(r"ambigu", t) and re.search(r"consent", t):
+        # "no ambiguity" / "pas d'ambiguïté" says the opposite of the defect: only an unnegated "ambigu" counts
+        if re.search(r"ambigu", re.sub(NOT_AMBIGUOUS, "", t)) and re.search(r"consent", t):
             fails.append("7. consent parameter called ambiguous although the cumulative list is sent: " + title[:120])
+    if not variant and not any(x.startswith("7.") for x in fails):
+        ok.append("7. no consent parameter called ambiguous")
     need(any(re.search(r"generate_lead|tag 40|balise 40", norm(r[0] + r[1])) and re.search(r"undefined|non defini|unset|pas encore defini", norm(r[0] + r[1]))
              and r[2] in (DEFECT | CONFIRM) for r in rows), "6. tag 40 can fire before tag 30 while historicalConsentString is unset")
     for x in ok: print("PASS", x)
