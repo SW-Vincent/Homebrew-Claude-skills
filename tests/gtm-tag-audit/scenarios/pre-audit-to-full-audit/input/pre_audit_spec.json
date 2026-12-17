@@ -1,0 +1,206 @@
+{
+  "lang": "en",
+  "title": "Pre-audit of the GTM container GTM-XXXXXXX (client code)",
+  "subtitle": "www.example-shop.com, version 12",
+  "method_note": "Pre-audit from the client code (gtm.js): tag, trigger and variable names not available.",
+  "scope_limits": [
+    "Read in full: gtm.js version 12 (client code). Not available: tag, trigger and variable names, parameters of paused tags, native consent settings. No live test."
+  ],
+  "summary_findings": [
+    {
+      "finding": "GTM tag 60 (Display network) can never fire: its blocker covers its own trigger.",
+      "verdict": "To fix",
+      "action": "Negate the consent condition of the blocker.",
+      "ref": 1
+    },
+    {
+      "finding": "The Meta pixel misses the first consented page view.",
+      "verdict": "To fix",
+      "action": "Add a trigger on the CMP consent event, once per page.",
+      "ref": 2
+    }
+  ],
+  "sources": [
+    {
+      "platform": "GTM",
+      "container": "GTM-XXXXXXX",
+      "version": "12",
+      "source": "Client code",
+      "generated": "2026-01-10",
+      "limits": "Names, paused tag parameters and native consent not available."
+    }
+  ],
+  "categories": [
+    "Google Analytics 4",
+    "Google Ads",
+    "Meta (Facebook)",
+    "Display network",
+    "Matomo",
+    "Consent (CMP)",
+    "To identify"
+  ],
+  "tags": [
+    {
+      "platform": "GTM",
+      "id": "10",
+      "name": "(unnamed) CMP, Consent Mode default",
+      "category": "Consent (CMP)",
+      "technical_type": "Custom HTML (html)",
+      "data_sent": "gtag('consent','default'): ad_storage and analytics_storage = denied, wait_for_update 500 ms",
+      "trigger": "Consent Initialization - All Pages (CONSENT_INIT)",
+      "blocker": "",
+      "scope": "",
+      "status": "Active",
+      "notes": "Consent Mode Default only. No Update tag in the container."
+    },
+    {
+      "platform": "GTM",
+      "id": "20",
+      "name": "(unnamed) Google tag, GA4",
+      "category": "Google Analytics 4",
+      "technical_type": "Google tag (googtag)",
+      "data_sent": "GA4 configuration, measurement ID G-XXXXXXXXXX",
+      "trigger": "All Pages (PAGEVIEW)",
+      "blocker": "",
+      "scope": "",
+      "status": "Active",
+      "notes": "No consent condition: fires before the user's choice (Advanced). Hits sent to the server container sgtm.example-shop.com (server_container_url): what the server forwards is not visible here*."
+    },
+    {
+      "platform": "GTM",
+      "id": "21",
+      "name": "(unnamed) GA4, purchase event",
+      "category": "Google Analytics 4",
+      "technical_type": "GA4 event (gaawe)",
+      "data_sent": "purchase event to G-XXXXXXXXXX",
+      "trigger": "CE - purchase (custom event purchase)",
+      "blocker": "",
+      "scope": "",
+      "status": "Active",
+      "notes": "No consent condition. Routed to the server container through Google tag 20."
+    },
+    {
+      "platform": "GTM",
+      "id": "30",
+      "name": "(unnamed) Google Ads, purchase conversion",
+      "category": "Google Ads",
+      "technical_type": "Google Ads conversion (awct)",
+      "data_sent": "Conversion AW-000000000, label XXXXXXXXXXXX, value = dataLayer ecommerce.value",
+      "trigger": "CE - purchase + marketing consent (event purchase AND cookie cmp_consent contains marketing:true)",
+      "blocker": "",
+      "scope": "",
+      "status": "Active",
+      "notes": "No native consent setting."
+    },
+    {
+      "platform": "GTM",
+      "id": "40",
+      "name": "(unnamed) Meta Pixel, base",
+      "category": "Meta (Facebook)",
+      "technical_type": "Custom template (cvt_ABC12, Meta Pixel)",
+      "data_sent": "PageView, pixel 000000000000000",
+      "trigger": "All Pages (PAGEVIEW)",
+      "blocker": "Marketing consent denied (blocks as long as cmp_consent does not contain marketing:true)",
+      "scope": "",
+      "status": "Active",
+      "notes": "ANOMALY: gated on marketing consent but only evaluated at page view. On the page where consent is first given the tag does not fire: first page view and origin of the visit lost (to confirm with a test)."
+    },
+    {
+      "platform": "GTM",
+      "id": "50",
+      "name": "(unnamed) Matomo self-hosted, page view",
+      "category": "Matomo",
+      "technical_type": "Custom HTML (html)",
+      "data_sent": "trackPageView to analytics.example.org, site 1",
+      "trigger": "All Pages (PAGEVIEW)",
+      "blocker": "",
+      "scope": "",
+      "status": "Active",
+      "notes": "No consent condition."
+    },
+    {
+      "platform": "GTM",
+      "id": "60",
+      "name": "(unnamed) Display network pixel",
+      "category": "Display network",
+      "technical_type": "Custom HTML (html)",
+      "data_sent": "Image pixel pixel.display-network-example.net (e=view)",
+      "trigger": "CE - cmp_update + marketing granted (event cmp_update AND marketing:true)",
+      "blocker": "Blocker - marketing granted (any event AND marketing:true)",
+      "scope": "",
+      "status": "Active",
+      "notes": "ANOMALY: the blocker has the same condition as the trigger (marketing:true). Blocking always wins, so the tag can never fire."
+    },
+    {
+      "platform": "GTM",
+      "id": "70",
+      "name": "(unnamed) Paused tag, content unknown",
+      "category": "To identify",
+      "technical_type": "Paused tag (__paused)",
+      "data_sent": "Not determinable: the client code keeps no parameters of a paused tag",
+      "trigger": "All Pages (gtm.js)",
+      "blocker": "",
+      "scope": "",
+      "status": "Inactive (paused)",
+      "notes": "Paused tag, content unknown in the client code."
+    }
+  ],
+  "consent_rows": [
+    [
+      "GTM",
+      "Google Consent Mode (ad_storage, analytics_storage)",
+      "CMP (cookie cmp_consent, marketing category)",
+      "Mixed: GA4 not gated (Advanced), Google Ads gated on marketing:true (Basic), Meta blocked as long as marketing:true is absent",
+      "Tag 10: gtag('consent','default') with ad_storage and analytics_storage = denied, wait_for_update 500 ms",
+      "No Update tag identified in the container (update assumed to be handled by the CMP)"
+    ]
+  ],
+  "consent_extra_notes": [],
+  "findings": [
+    {
+      "title": "1. To fix: GTM tag 60 (Display network) can never fire",
+      "highlight": true,
+      "text": "The trigger requires cmp_update AND marketing:true. The blocker fires on any event AND marketing:true. When the trigger is true the blocker is true too, and blocking always wins. Check the intent: the blocker was probably meant to test the absence of consent (negated marketing:true), as tag 40 (Meta) does."
+    },
+    {
+      "title": "2. To fix: GTM tag 40 (Meta Pixel) misses the first consented page view",
+      "highlight": true,
+      "text": "The tag only fires on All Pages (page view) and is blocked as long as cmp_consent does not contain marketing:true. On the landing page the page view happens before the visitor answers the banner, and accepting does not replay it: the PageView of that page is never sent, and the origin of the visit (referrer, UTM, fbclid) is lost with it, although consent was given. Fix: add a trigger on the cmp_update event with the same condition, once per page. To confirm with a test: fresh session, land with UTM parameters, accept, check whether the pixel request leaves without navigation."
+    },
+    {
+      "title": "3. To watch: Leftover tags to clean up",
+      "highlight": false,
+      "text": "Tag 70 is paused; its content is unknown in the client code (a paused tag keeps no parameters there). Listeners or triggers kept for it still run. Action: identify it from the interface, then delete it if unused."
+    },
+    {
+      "title": "4. To confirm: Google Consent Mode: mixed implementation",
+      "highlight": false,
+      "text": "The GA4 tags (20 and 21) fire without any consent condition, which matches Advanced if the consent signals are properly updated by the CMP. Google Ads (30) is gated on marketing consent, which matches Basic. Check that no Update tag is needed on the CMP side."
+    },
+    {
+      "title": "5. To confirm: Server-side tagging: the GA4 hits go through sgtm.example-shop.com",
+      "highlight": false,
+      "text": "Google tag 20 declares server_container_url, so its hits and those of GA4 event 21 are sent to a first-party server container. The Server-side sheet lists what leaves the browser. What the server then forwards (GA4, Google Ads, Meta Conversions API...) and under which consent rules is not visible from the web container*: ask for the server container export or its preview."
+    }
+  ],
+  "server_side": [
+    {
+      "platform": "GTM",
+      "endpoint": "https://sgtm.example-shop.com",
+      "tag_id": "20",
+      "event": "Google tag G-XXXXXXXXXX: page_view and automatic events",
+      "parameters": "Standard GA4 fields only (no extra configuration parameter)",
+      "user_data": "None",
+      "notes": "Declared by server_container_url in the tag's configuration settings."
+    },
+    {
+      "platform": "GTM",
+      "endpoint": "https://sgtm.example-shop.com",
+      "tag_id": "21",
+      "event": "purchase",
+      "parameters": "value = dataLayer ecommerce.value",
+      "user_data": "None",
+      "notes": "Inherits the endpoint of Google tag 20 (same measurement ID)."
+    }
+  ]
+}

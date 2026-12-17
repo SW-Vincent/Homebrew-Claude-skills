@@ -930,7 +930,7 @@ def gtm_export(d, include_infra):
     c = cv.get("container", {})
     meta = {"container_public_id": c.get("publicId"), "container_name": c.get("name"),
             "version_id": cv.get("containerVersionId"), "version_name": cv.get("name"),
-            "tags_total": len(tags), "triggers": len(trig), "variables": len(cv.get("variable", [])),
+            "export_time": d.get("exportTime"), "tags_total": len(tags), "triggers": len(trig), "variables": len(cv.get("variable", [])),
             "custom_templates": templates, "_server_side": list(server_map.values()), "_checks": checks,
             "_settings": settings,
             "_variables": [{"id": v.get("variableId"), "name": v.get("name"), "type": v.get("type"),

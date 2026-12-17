@@ -11,6 +11,8 @@ Two modes:
 - **Pre-audit**: from the client-side code of a site (`gtm.js`, `container_<ID>.js`, `tc_*.js`), with no access to the container.
 - **Full audit**: from a container export (tag, trigger and variable names available).
 
+The two modes complete each other on one container version: the export gives names and the parameters of paused tags; the client code gives what the export lacks (listeners, destination tags, Google tag settings made on the Google Ads side). To turn a pre-audit into a full audit, attach the export of the **same version** as the client code you audited: Claude merges the two with `merge_views.py`, keeps the pre-audit rows (now named), adds what was hidden and re-reads the findings concerned. Two different versions are refused.
+
 Several tag managers can be audited side by side in one workbook, with duplicates and inconsistencies flagged.
 
 **Model**: use a strong model with high reasoning effort. Tested with good results on Opus 5.5 at high effort; Sonnet at medium effort gave poor results. Claude says so before starting if it runs on a lighter setting.
@@ -65,7 +67,7 @@ python -m unittest discover -s tests/gtm-tag-audit
 
 The tests run both scripts on the anonymised example containers (`gtm-tag-audit/references/examples/`). Run them after any change to a script.
 
-`tests/gtm-tag-audit/scenarios/` holds end-to-end scenarios for a fresh conversation: each has an anonymised container (`input/`), the prompt to give (`prompt.md`), what the audit must and must not say (`expected.md`) and a `check.py` that reads the workbook produced. They cover a server-side transport tag sending one page view per vendor, and a consent setup sending only the update list or only the cumulative list. Before publishing a change, run them with the previous version and the new one, twice each, and compare with `compare_runs.py` (method in `tests/gtm-tag-audit/scenarios/README.md`).
+`tests/gtm-tag-audit/scenarios/` holds end-to-end scenarios for a fresh conversation: each has an anonymised container (`input/`), the prompt to give (`prompt.md`), what the audit must and must not say (`expected.md`) and a `check.py` that reads the workbook produced. They cover a server-side transport tag sending one page view per vendor, a consent setup sending only the update list or only the cumulative list, and a pre-audit turned into a full audit with the export of the same version. Before publishing a change, run them with the previous version and the new one, twice each, and compare with `compare_runs.py` (method in `tests/gtm-tag-audit/scenarios/README.md`).
 
 ## matomo-mcp
 
