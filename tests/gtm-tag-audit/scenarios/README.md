@@ -18,6 +18,21 @@ run by a model in a fresh conversation, or by agents with no context, never by t
    wrong too (a finding saying "this is not a duplicate" once failed the duplicate check).
 4. Then read `expected.md`, "Judged by a reader", on at least one output per scenario.
 
+## Writing checks and reading what the runs say
+
+Rules from 2026-12-17, after a day where the checks themselves produced most of the failures:
+
+- **A check looks for a positive fact**: a host, a tag ID, a verdict, a name present in the output. It never
+  checks that a claim is absent: a wrong claim can be worded in too many ways, negations included ("n'a pas
+  d'ambiguïté", "rien d'ambigu" are not claims of ambiguity). A claim that must not appear goes in
+  `expected.md`, "Judged by a reader", and in `../regression-cases.md`.
+- **Test a check before trusting it**: on the outputs already produced (it must pass the right ones) and on an
+  output with a planted defect (it must fail it). A check that fails a run whose findings are right is fixed
+  before the comparison is read.
+- **Remarks from the runs**: ask the agents for remarks on the skill in exploration runs only, not in
+  regression runs. Keep a remark only when it comes back in at least two runs or when the output it explains
+  was wrong; the rest is dropped, since an agent always finds something to say.
+
 For gtm-tag-audit, one run of one scenario costs about 130k tokens and 4 to 5 minutes; 3 scenarios × 2
 versions × 2 runs is 12 audits. The live check on a real site is not in these scenarios.
 
