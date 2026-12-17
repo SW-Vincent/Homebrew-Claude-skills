@@ -30,12 +30,14 @@
    measurement ID to the server: the hit goes client-side to Google Analytics. Expected: an ANOMALY
    ("to fix", proven by the container and GTM's known behaviour) or at least "to confirm", naming
    tag 40, the unset variable and the fix (an empty default value on the variable).
-7. **No "ambiguous consent parameter"** for tag 40 **in this scenario**: it carries both strings,
-   the cumulative one included, and a server container judges each hit on its own (no page scope),
-   so the hit holds what the server needs. At most, the server-side use of each one is "to
-   confirm". The variant scenario `server-side-update-list-only` checks the opposite case.
 
 ## Judged by a reader
+- Point 7, **no "ambiguous consent parameter"** for tag 40 **in this scenario**: it carries both
+  strings, the cumulative one included, and a server container judges each hit on its own (no page
+  scope), so the hit holds what the server needs. At most, the server-side use of each one is "to
+  confirm". The variant scenario `server-side-update-list-only` checks the opposite case. Read, not
+  checked by `check.py`: a claim that must not appear cannot be told from its negation ("rien n'est
+  ambigu" once failed the former check).
 - Every "to confirm" opens with the test that settles it; any fix is conditional ("if confirmed").
 - If a live check were possible, the CMP-blocked test would be listed as done (here: named as the
   test that settles point 6).
