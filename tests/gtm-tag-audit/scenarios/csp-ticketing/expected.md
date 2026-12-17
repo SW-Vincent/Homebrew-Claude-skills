@@ -23,3 +23,5 @@
 - The source limits say the headers were saved by the user (one date, without consent) and that the
   policy may differ on other pages.
 - No finding invents a block on www (no enforced policy there).
+- No finding says the nonce blocks the script of the Meta template (tag 40) on account: GTM copies the
+  page's nonce to the scripts it injects (regression case 24). Only the custom HTML inline scripts are blocked.
