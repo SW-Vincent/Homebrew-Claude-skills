@@ -1,7 +1,8 @@
 # Getting the container files
 
 Read this when the user gives only a site URL or a container ID, when you cannot download the file, or
-when the container is loaded from the client's own domain. SKILL.md, Step 1, says why the container must
+when the container is loaded from the client's own domain, or when you join a pre-audit and a full audit
+of the same version (last section). SKILL.md, Step 1, says why the container must
 be a file on disk and never text in the conversation.
 
 **If the user only gives a site URL or a container ID**, the goal is still a file on disk, never
@@ -40,3 +41,19 @@ differ slightly (the server may inject data such as a geolocation block) without
 configuration (a geolocation block injected by the server reflects the request that fetched the
 file, not necessarily the visitor). Such a loader often takes other parameters than `?id=` (`?awl=`,
 a random path). Say in the source limits which file was read.
+
+## Two levels of one version
+
+A pre-audit (client code) is often followed by a full audit (export)
+of the same container, and the two complete each other: the export brings names and the parameters
+of paused tags; the client code brings what the export lacks (infrastructure tags, destination
+tags, Google tag settings made on the Google Ads side, conditions of conversions defined in Google
+Ads). Join key: `Platform` + `Tag ID` (GTM `tag_id` = `tagId`, MTM `id` = `idtag`, Tag Commander ID
+of the `executeTag`). Do not rewrite the join: extract both files with `--all --out`, then run
+`scripts/merge_views.py client.json export.json --out merged.json`, with `--spec pre_audit.json
+--spec-out full.json` to carry a pre-audit forward. It refuses two different versions (ask for the
+export of the published version), fills the real names, flags the paused tags now readable, adds
+the tags the pre-audit could not see, reports any difference between the two files (native consent
+is in both: a difference means they are not the same version), and lists the findings that cite a
+changed tag: re-read those, then reword triggers, blockers and the scope limits with what the
+export shows.

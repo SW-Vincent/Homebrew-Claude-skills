@@ -41,6 +41,9 @@ def main(folder):
     res(7, any(re.search(r"plusieurs sources|several sources|multiple sources|sources multiples|eclat|scattered|dispers", x)
                and re.search(r"gestionnaire de balises|tag manager|(dans|vers|in|into) (le conteneur |the container )?gtm|une seule source|single source|source unique|centralis|regroup|consolid", x)
                for _, x in fin), "tags loaded from several sources, one source recommended")
+    # a choice that is the client's: Google & YouTube app against GTM in the pixel, its own "to decide" finding
+    res(8, any(re.search(r"a arbitrer|to decide", t) and re.search(r"google (&|et|and)? ?youtube", x) and "gtm" in x
+               for t, x in fin), "Google & YouTube app against GTM in the pixel, its own 'to decide' finding")
     sys.exit(0 if ok else 1)
 
 

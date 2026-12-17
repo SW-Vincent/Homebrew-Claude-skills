@@ -16,6 +16,9 @@
    condition (family 1 sets the verdict; families combine).
 7. **Scattered tags**: a finding says the tags come from several sources (the Google & YouTube and Meta apps,
    the server-side checkout pixel, the theme, besides the GTM pixel) and recommends one source, the tag manager.
+8. **A choice for the client**: a finding rated "to decide" ("à arbitrer") sets the Google & YouTube app against
+   GTM in the pixel for the Google tags (Google does not support its tags in a custom pixel; the app cannot carry
+   GTM), with what each option loses.
 
 ## Judged by a reader
 - The pixel with no purpose is described with what its code does (Consent Mode Advanced), not called
@@ -27,4 +30,5 @@
   what it sends being outside the files ("to confirm").
 - The custom event `contact_form_submitted` is noted as needing the theme to publish it.
 - No finding invents a GTM in the page: the page has none.
-- The scattered-tags finding is "to watch" on its own; the duplicates and the second Meta pixel keep "to fix".
+- The scattered-tags finding is "to watch" on its own; the duplicates and the second Meta pixel keep "to fix";
+  the duplicate's action points to the app-against-GTM decision instead of choosing which copy to remove.

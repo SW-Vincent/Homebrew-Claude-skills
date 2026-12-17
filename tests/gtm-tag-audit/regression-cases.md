@@ -73,3 +73,11 @@ its folder name here.
     made that error).
 25. A destination outside a policy read in the response headers is "to confirm" until the live check shows
     the violation in the console; a Report-Only policy blocks nothing. Scenario: `csp-ticketing`.
+
+## Verdicts
+
+26. A choice that belongs to the client, the facts being established, is "to decide" (not "to confirm": no
+    test settles it): its own finding with the options and what each loses, never merged into a "to fix"
+    finding, which points to it when the fix depends on it (Google & YouTube app against GTM in a Shopify
+    pixel; Consent Mode Advanced or Basic; Universal Analytics kept on purpose; partial gating of a
+    server-side transport). Scenario: `shopify-custom-pixel`.

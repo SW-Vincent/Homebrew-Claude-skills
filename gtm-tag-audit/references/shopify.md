@@ -79,11 +79,19 @@ it sets from the Customer Privacy API. Describe it as such; its behaviour is con
 - Pixel with empty purposes (or SALE_OF_DATA only) that loads GTM or a vendor: loaded before any choice in
   consent regions: "to confirm*", with the test (network requests from the sandbox before the choice). It is
   sound when its code sets Consent Mode denied by default and updates it from the API (Advanced, described as
-  such), and when the container's tags wait for the consent value it pushes.
+  such), and when the container's tags wait for the consent value it pushes; Advanced against Basic is then
+  "to decide" (family 2).
+- Google tags (GA4, Google Ads) running in a custom pixel: Google states this is not a supported
+  implementation (no support, possible losses: URL and click IDs of the sandbox, Preview mode, enhanced
+  conversions, cross-domain): "to watch". Google recommends its Google & YouTube app, which cannot carry GTM
+  and handles custom events poorly; many practitioners keep GTM in the pixel, notably with server-side
+  tagging. App against GTM is "to decide", its own finding, with what each option loses; the duplicate or
+  scattered-tags findings point to it rather than choosing for the client.
 - Consent value compared in the wrong form (container `equals granted`, pixel pushing a boolean), or a key read
   on the wrong API object: the condition never matches: "to fix" when the pixel's code was read, "to confirm"
   otherwise (ask for the code, or download it).
-- Same ID from an app and from GTM, the theme or a migrated pixel: "to fix".
+- Same ID from an app and from GTM, the theme or a migrated pixel: "to fix"; which copy to remove may
+  depend on the app-against-GTM decision: say so.
 - A consent tool that does not write to the Customer Privacy API while pixels hold on purposes: "to confirm",
   test by accepting, then checking `Shopify.customerPrivacy.marketingAllowed()` and the pixels' requests.
 
