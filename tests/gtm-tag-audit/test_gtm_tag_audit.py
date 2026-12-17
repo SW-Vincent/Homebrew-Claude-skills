@@ -592,6 +592,15 @@ class TestMergeViews(unittest.TestCase):
         why = {x["id"]: x["why"] for x in m["merge_report"]["only_in_client_code"]}
         self.assertTrue(why["90"].startswith("destination tag"))
         self.assertEqual(m["merge_report"]["native_consent"][0]["setting"], "NEEDED (ad_storage)")
+        # native consent is in both sources: a difference is reported, not taken as new information
+        self.assertEqual(m["merge_report"]["consent_mismatch"], [{"id": e["tags"][3]["id"], "client_code": [], "export": ["ad_storage"]}])
+
+    def test_same_native_consent_in_both_sources_is_no_difference(self):
+        c, e = copy.deepcopy(self.gc), copy.deepcopy(self.ge)
+        tid = e["tags"][3]["id"]
+        e["tags"][3]["consent_native"], e["tags"][3]["consent_types"] = "NEEDED", ["ad_storage"]
+        next(t for t in c["tags"] if str(t["id"]) == str(tid))["consent_native"] = ["ad_storage"]
+        self.assertEqual(merge_views.merge(c, e)["merge_report"]["consent_mismatch"], [])
 
     def test_pre_audit_spec_carried_forward(self):
         spec = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))

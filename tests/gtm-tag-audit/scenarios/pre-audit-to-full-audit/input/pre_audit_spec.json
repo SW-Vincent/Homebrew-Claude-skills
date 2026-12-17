@@ -18,14 +18,6 @@
       "verdict": "To fix",
       "action": "Add a trigger on the CMP consent event, once per page.",
       "ref": 2
-    },
-    {
-      "finding": "Native consent of the Google Ads conversion (tag 30) not visible in the client code*",
-      "verdict": "to confirm*",
-      "action": "Test before/after refusing marketing",
-      "where": "",
-      "ref": 6,
-      "highlight": false
     }
   ],
   "sources": [
@@ -98,7 +90,7 @@
       "blocker": "",
       "scope": "",
       "status": "Active",
-      "notes": "No native consent setting visible in the client code*."
+      "notes": "No native consent setting."
     },
     {
       "platform": "GTM",
@@ -189,11 +181,6 @@
       "title": "5. To confirm: Server-side tagging: the GA4 hits go through sgtm.example-shop.com",
       "highlight": false,
       "text": "Google tag 20 declares server_container_url, so its hits and those of GA4 event 21 are sent to a first-party server container. The Server-side sheet lists what leaves the browser. What the server then forwards (GA4, Google Ads, Meta Conversions API...) and under which consent rules is not visible from the web container*: ask for the server container export or its preview."
-    },
-    {
-      "title": "6. To confirm*: Google Ads purchase conversion (tag 30) and consent",
-      "text": "Tag 30 fires on the purchase event when the cmp_consent cookie contains marketing:true. A native consent setting (Additional consent checks) cannot be seen in the client code*. Test: refuse marketing in the banner, buy, and check that no request goes to googleads.g.doubleclick.net.",
-      "highlight": false
     }
   ],
   "server_side": [

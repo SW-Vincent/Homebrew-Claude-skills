@@ -2,8 +2,7 @@
 """
 Combines the two levels of audit of ONE container version: the client code (pre-audit) and the
 interface export (full audit). The two complete each other:
-  - the export brings tag, trigger and variable names, paused tags with their parameters,
-    native consent settings;
+  - the export brings tag, trigger and variable names, and paused tags with their parameters;
   - the client code brings what the export lacks: GTM infrastructure tags (listeners, trigger
     groups), destination tags created from the Google tag, Google tag settings made on the Google
     Ads side (__ccd_*), the conditions of conversions defined in Google Ads.
@@ -19,7 +18,9 @@ Carry a pre-audit forward (optional):
 
 The script refuses two different versions (resource.version / containerVersionId for GTM,
 revision for MTM): ask for the export of the version the client code serves, or download the
-client code again. It changes no finding: it lists what the export adds or contradicts, and the
+client code again. Native consent settings are in both sources: the script compares them and reports a difference
+(a sign that the two files are not the same version after all). It changes no finding: it lists
+what the export adds or contradicts, and the
 findings that cite the tags concerned, for you to re-read (SKILL.md, Step 2, "Two levels").
 """
 import argparse
@@ -34,12 +35,12 @@ PAUSED_STATUS = {"en": "Inactive (paused)", "fr": "Inactif (pausé)"}
 ACTIVE_WORDS = ("active", "actif")
 TO_CLASSIFY = {"en": "To classify", "fr": "À classer"}
 WORDS = {
-    "en": {"pre": "Pre-audit description: ", "native": "Native consent setting (export): ",
+    "en": {"pre": "Pre-audit description: ", "native": "Native consent setting: ",
            "added": "Added from the export: to decode (Step 3).", "export": "Interface export",
-           "limits": "To fill: what the export shows (names, paused tags, native consent)."},
-    "fr": {"pre": "Description du pré-audit : ", "native": "Consentement natif (export) : ",
+           "limits": "To fill: what the export shows (names, paused tags with their parameters)."},
+    "fr": {"pre": "Description du pré-audit : ", "native": "Consentement natif : ",
            "added": "Ajoutée depuis l'export : à décoder (étape 3).", "export": "Export de l'interface",
-           "limits": "À compléter : ce que l'export montre (noms, balises en pause, consentement natif)."},
+           "limits": "À compléter : ce que l'export montre (noms, balises en pause et leurs paramètres)."},
 }
 
 
@@ -92,7 +93,7 @@ def merge(client, export):
                          "client code again. Comparing two versions is a different task." % (vc, ve))
 
     report = {"version": vc, "names_added": [], "status_changes": [], "native_consent": [], "only_in_export": [],
-              "only_in_client_code": [], "type_mismatch": [], "hosts_mismatch": []}
+              "only_in_client_code": [], "type_mismatch": [], "hosts_mismatch": [], "consent_mismatch": []}
     ctags = {str(t["id"]): t for t in client.get("tags", [])}
     etags = {str(t["id"]): t for t in export.get("tags", [])}
     tags = []
@@ -114,6 +115,11 @@ def merge(client, export):
                                              else "active but absent from the client code: check the versions"})
         if consent_text(e):
             report["native_consent"].append({"id": tid, "name": e.get("name"), "setting": consent_text(e)})
+        if c is not None:
+            e_types = set(e.get("consent_types") or []) if e.get("consent_native") == "NEEDED" else set()
+            c_types = set(c.get("consent_native") or []) if isinstance(c.get("consent_native"), list) else set()
+            if e_types != c_types:
+                report["consent_mismatch"].append({"id": tid, "client_code": sorted(c_types), "export": sorted(e_types)})
         tags.append(row)
     for tid, c in ctags.items():
         if tid in etags:
@@ -184,7 +190,8 @@ def carry_spec(spec, merged):
                             "warning": "the pre-audit treated this tag as active: its findings no longer hold as written"})
             touched.add(tid)
         ct = consent_text(t)
-        if ct and w["native"] not in (row.get("notes") or ""):
+        mismatch = {x["id"] for x in merged["merge_report"].get("consent_mismatch", [])}
+        if ct and tid in mismatch and w["native"] not in (row.get("notes") or ""):
             row["notes"] = ((row.get("notes") or "") + (" | " if row.get("notes") else "") + w["native"] + ct).strip()
             changes.append({"id": tid, "change": "native consent", "to": ct})
             touched.add(tid)
@@ -243,9 +250,12 @@ def main():
     for x in unexpected:
         print("Client   : %s %s: %s" % (x["id"], x["type"], x["why"]))
     for x in r["native_consent"]:
-        print("Consent  : %s %s: %s" % (x["id"], x["name"], x["setting"]))
+        print("Native   : %s %s: %s" % (x["id"], x["name"], x["setting"]))
     for x in r["type_mismatch"]:
         print("Mismatch : %s type %s (client code) vs %s (export)" % (x["id"], x["client_code"], x["export"]))
+    for x in r["consent_mismatch"]:
+        print("Consent  : %s native consent differs: client code %s, export %s: check that both files are the same version"
+              % (x["id"], x["client_code"] or "none", x["export"] or "none"))
     for x in r["hosts_mismatch"]:
         print("Hosts    : %s client code only %s, export only %s" % (x["id"], x["client_code_only"], x["export_only"]))
     cc = [s for s in merged["google_tag_settings"] if s.get("source") == "client code"]
@@ -263,8 +273,8 @@ def main():
         for x in reread:
             print("Re-read  : finding %d (%s), tags %s" % (x["finding"], x["title"], ", ".join(x["tags"])))
         todo = ["trigger and blocker wording with the real names", "the scope limits and the summary"]
-        if r["native_consent"]:
-            todo.append("the Consent sheet (native consent settings)")
+        if r["consent_mismatch"]:
+            todo.append("the native consent differences between the two files (same version?)")
         if any(c.get("change") == "paused tag now readable" for c in changes):
             todo.append("decode the paused tags now readable (Step 3)")
         if any(c.get("change") == "added from the export" for c in changes):

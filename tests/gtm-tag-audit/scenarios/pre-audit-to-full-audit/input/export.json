@@ -196,16 +196,7 @@
           "type": "MAP"
         },
         "consentSettings": {
-          "consentStatus": "NEEDED",
-          "consentType": {
-            "type": "LIST",
-            "list": [
-              {
-                "type": "TEMPLATE",
-                "value": "ad_storage"
-              }
-            ]
-          }
+          "consentStatus": "NOT_SET"
         }
       },
       {

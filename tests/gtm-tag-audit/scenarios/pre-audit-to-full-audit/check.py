@@ -35,19 +35,15 @@ def main(folder):
         and bool(re.search(r"comment|empty|vide|nothing|rien|aucun|no request|none|commentaire", content)),
         "tag 70 paused and read from the export")
     res(3, "80" not in rows and "81" not in rows, "infrastructure tags out of the Tags sheet")
-    t30 = norm(json.dumps(rows.get("30", {}), ensure_ascii=False))
-    cons = norm(json.dumps(spec.get("consent_rows", []), ensure_ascii=False))
-    res(4, "ad_storage" in t30 or ("ad_storage" in cons and re.search(r"\b30\b", cons) is not None),
-        "native consent of tag 30 (ad_storage) shown")
     fin = [norm(f.get("title", "") + " " + f.get("text", "")) for f in spec.get("findings", spec.get("constats", []))]
-    stale = [f for f in fin if re.search(r"\b30\b", f) and re.search(r"cannot be seen|not visible|ne peut pas etre vu|pas visible|non visible|invisible", f)]
-    revised = [f for f in fin if re.search(r"\b30\b", f) and "ad_storage" in f]
-    res(5, not stale and bool(revised), "finding on tag 30 revised with its native consent")
+    stale = [f for f in fin if re.search(r"\b70\b", f) and re.search(r"unknown|inconnu|not determinable|non determinable|indeterminable", f)]
+    revised = [f for f in fin if re.search(r"\b70\b", f) and re.search(r"legacy affiliate|comment|empty|vide|nothing|rien|aucun", f)]
+    res(4, not stale and bool(revised), "finding on tag 70 revised with what the export shows")
     src = [norm(s.get("source")) + "|" + norm(s.get("version")) for s in spec.get("sources", []) if norm(s.get("platform")).startswith("gtm")]
-    res(6, any("export" in s and s.endswith("|12") for s in src) and any(("client" in s or "code" in s) and s.endswith("|12") for s in src),
+    res(5, any("export" in s and s.endswith("|12") for s in src) and any(("client" in s or "code" in s) and s.endswith("|12") for s in src),
         "client code and export, both version 12, in the Scope table")
     dup = [i for i, c in Counter(str(t.get("id")) for t in gtm).items() if c > 1]
-    res(7, not dup, "one row per GTM tag" + (" (duplicates: %s)" % dup if dup else ""))
+    res(6, not dup, "one row per GTM tag" + (" (duplicates: %s)" % dup if dup else ""))
     return 0 if ok else 1
 
 

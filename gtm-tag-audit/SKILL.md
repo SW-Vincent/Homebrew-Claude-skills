@@ -165,16 +165,18 @@ Then read the platform reference (`references/`). If the script does not recogni
 say so and ask for the right file instead of guessing.
 
 **Two levels of one version.** A pre-audit (client code) is often followed by a full audit (export)
-of the same container, and the two complete each other: the export brings names, paused tags and
-native consent; the client code brings what the export lacks (infrastructure tags, destination
+of the same container, and the two complete each other: the export brings names and the parameters
+of paused tags; the client code brings what the export lacks (infrastructure tags, destination
 tags, Google tag settings made on the Google Ads side, conditions of conversions defined in Google
 Ads). Join key: `Platform` + `Tag ID` (GTM `tag_id` = `tagId`, MTM `id` = `idtag`, Tag Commander ID
 of the `executeTag`). Do not rewrite the join: extract both files with `--all --out`, then run
 `scripts/merge_views.py client.json export.json --out merged.json`, with `--spec pre_audit.json
 --spec-out full.json` to carry a pre-audit forward. It refuses two different versions (ask for the
-export of the published version), fills the real names, marks paused tags, adds the tags the
-pre-audit could not see, and lists the findings that cite a changed tag: re-read those, then
-reword triggers, blockers, the Consent sheet and the scope limits with what the export shows.
+export of the published version), fills the real names, flags the paused tags now readable, adds
+the tags the pre-audit could not see, reports any difference between the two files (native consent
+is in both: a difference means they are not the same version), and lists the findings that cite a
+changed tag: re-read those, then reword triggers, blockers and the scope limits with what the
+export shows.
 
 ## Step 3. Decode each tag
 
@@ -519,6 +521,6 @@ choice in the banner). It is what a client reads before opening the file.
 - `scripts/live_playwright.py`: live check in headless Chrome from the cloud (full HAR and JSON
   record, unfiltered inventory, cookies set by the server, egress country, Didomi country override).
 - `scripts/merge_views.py`: combines the client code and the export of one version (names, paused
-  tags, native consent, client-code-only settings) and carries a pre-audit spec forward.
+  tags, client-code-only settings, differences between the two) and carries a pre-audit spec forward.
 - `scripts/build_audit_xlsx.py`: Excel generator (spec check, 4 to 6 sheets, formulas, formatting,
   `en`/`fr`).

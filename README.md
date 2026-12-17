@@ -11,7 +11,7 @@ Two modes:
 - **Pre-audit**: from the client-side code of a site (`gtm.js`, `container_<ID>.js`, `tc_*.js`), with no access to the container.
 - **Full audit**: from a container export (tag, trigger and variable names available).
 
-The two modes complete each other on one container version: the export gives names, paused tags and native consent settings; the client code gives what the export lacks (listeners, destination tags, Google tag settings made on the Google Ads side). To turn a pre-audit into a full audit, attach the export of the **same version** as the client code you audited: Claude merges the two with `merge_views.py`, keeps the pre-audit rows (now named), adds what was hidden and re-reads the findings concerned. Two different versions are refused.
+The two modes complete each other on one container version: the export gives names and the parameters of paused tags; the client code gives what the export lacks (listeners, destination tags, Google tag settings made on the Google Ads side). To turn a pre-audit into a full audit, attach the export of the **same version** as the client code you audited: Claude merges the two with `merge_views.py`, keeps the pre-audit rows (now named), adds what was hidden and re-reads the findings concerned. Two different versions are refused.
 
 Several tag managers can be audited side by side in one workbook, with duplicates and inconsistencies flagged.
 
