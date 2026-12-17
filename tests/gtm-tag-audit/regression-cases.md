@@ -36,6 +36,10 @@ its folder name here.
 14. A native form trigger does not see a form inside an iframe; a custom event fed by a listener can.
 15. Tags spread across several origins (a pixel loaded by another tool, a vendor loaded both hard-coded and
     through the tag manager) are reported as one family; a duplicate vendor is "to fix", not critical.
+    Tags loaded from more than one source are a bad practice even with different IDs or vendors ("to watch",
+    one source recommended: the tag manager); families combine and the most severe verdict wins (a second
+    Meta pixel hard-coded with another ID and no consent condition is "to fix" through family 1). Scenario:
+    `shopify-custom-pixel`.
 
 ## Server-side
 

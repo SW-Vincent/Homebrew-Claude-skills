@@ -829,7 +829,17 @@ class TestReadShopify(unittest.TestCase):
         # a custom pixel's code that loads the same ID is found too
         self.assertIn("custom pixel", [f["what"] for f in self.r.cross_check(
             self.page, [], None, ["fbq('init', '000000000000000');"]) if f.get("id") == "000000000000000"][0])
-        self.assertEqual(len(whats), 4)
+        self.assertEqual(len(whats), 5)
+        # family 3: the apps and the server-side pixel are sources besides the GTM pixel (scattered)
+        scat = [f for f in found if "scattered" in f["what"]][0]
+        self.assertEqual(scat["sources"], ["Shopify app Google & YouTube", "Shopify app Meta",
+                                           "custom pixel Server-side checkout dataLayer"])
+        # the same vendor hard-coded in the theme with another ID: scattered, not a duplicate
+        page2 = copy.deepcopy(self.page)
+        page2["vendors_in_page"] = self.r.vendors_in("<script>fbq('init', '111111111111111');</script>")
+        other = [f for f in self.r.cross_check(page2, [self.pixel], self.view) if f.get("id") == "111111111111111"]
+        self.assertIn("another ID", other[0]["what"])
+        self.assertIn("theme (hard-coded): Meta", [f for f in self.r.cross_check(page2, [], None) if f.get("sources")][0]["sources"])
         # an export names its variables: a constant's value counts, in a template or inline in client code
         export = {"tags": [{"id": "4", "params": {"tagId": "{{Const - GA4 ID}}"}},
                            {"id": "19", "params": {"tagId": "AW-{{constant:000000000}}"}}],

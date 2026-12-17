@@ -45,7 +45,9 @@ are pushed to the dataLayer and in what form, and how consent reaches the contai
 the container's consent conditions, and list it in the source table. With `--view`, the script cross-checks the
 container: the same Google ID loaded by the Google & YouTube app and by the container, the page or a pixel,
 the same vendor ID (Meta pixel ID, TikTok pixel code...) loaded by its app and by the container, the page or a
-pixel (family 3), and a consent value the container compares to `granted` while the pixel pushes a boolean.
+pixel, the same vendor loaded by its app and elsewhere with another ID, and the sources that load tags (family 3:
+more than one is scattered; app pixels whose vendor is not identified are listed apart: they often serve the app
+itself, reviews or wishlist, and cannot move to a tag manager, but their purposes still count), and a consent value the container compares to `granted` while the pixel pushes a boolean.
 Constant variables are resolved, so an export (`{{GA4 ID}}`) is cross-checked like client code. Shopify's own
 pixels (`shopify-...`) are only counted: they carry no vendor to audit.
 
@@ -56,8 +58,8 @@ pixels (`shopify-...`) are only counted: they carry no vendor to audit.
 | **GTM in a custom pixel, whole site** | custom pixel (often named "GTM") subscribed to `page_viewed` and product events; no GTM in the page | read its code; empty purposes = loaded before any choice; sandbox URL and click IDs; clicks and forms only through published custom events |
 | **Hybrid: GTM in the theme + a pixel for the checkout** | GTM in the page (or injected by a script) **and** a custom pixel subscribed to `checkout_*` events, or loading GTM only on `/checkouts/` | two contexts: consent, Consent Mode and duplicates to check in **each**; a pixel that also publishes `page_viewed` doubles the page views |
 | **Checkout dataLayer pixel for server-side tagging** | custom pixel named after Elevar, Addingwell, Stape, "checkout dataLayer"; calls the vendor's domain | no web GTM in the checkout: what the server relays is not visible (asterisk); check the consent the pixel passes on |
-| **App pixels doubling GTM** | Google & YouTube app (`google_tag_ids`), Meta, TikTok, Pinterest apps with the same IDs as GTM or the theme | family 3: same ID loaded twice = "to fix" (the app's configuration in the page proves it is installed) |
-| **Migrated pixels** | "Google Analytics tag (migrated)", "Meta pixel (migrated)", created by Shopify from old scripts | often forgotten next to the app or GTM: duplicates |
+| **App pixels next to GTM** | Google & YouTube app (`google_tag_ids`), Meta, TikTok, Pinterest apps, tags hard-coded in the theme | family 3: each app or theme tag is a source next to GTM (scattered, "to watch"); the same ID twice is a duplicate ("to fix"); the app's configuration in the page proves it is installed |
+| **Migrated pixels** | "Google Analytics tag (migrated)", "Meta pixel (migrated)", created by Shopify from old scripts | often forgotten next to the app or GTM: scattered, often duplicates |
 | **Headless storefront** | no pixel configuration on the storefront page | the storefront is outside Shopify; its pixels show only in the checkout |
 
 The Google & YouTube app declares no purpose: it loads before any choice and relies on Consent Mode, which

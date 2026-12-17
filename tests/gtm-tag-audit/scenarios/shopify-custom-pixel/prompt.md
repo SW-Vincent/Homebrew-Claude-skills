@@ -4,7 +4,8 @@ Pre-audit of a Shopify store from three saved files (anonymised, modelled on rea
 - `input/page.html`: the storefront page, with Shopify's pixel configuration (`webPixelsConfigList`): the
   Google & YouTube app (G-XXXXXXXXXX, AW-000000000, no consent purpose), a Meta app pixel held by consent, a
   custom pixel "GTM" with **no consent purpose**, a server-side checkout pixel held only by SALE_OF_DATA;
-  Shopify's cookie banner.
+  Shopify's cookie banner; and a **second Meta pixel (111111111111111) hard-coded in the theme**, with no
+  consent condition.
 - `input/pixel-gtm.html`: the code of the custom pixel "GTM", as served at its sandbox address. It loads
   GTM-XXXXXXX, sets Consent Mode denied by default and updates it from the Customer Privacy API, and pushes
   `marketingAllowed` to the dataLayer **as a boolean**.

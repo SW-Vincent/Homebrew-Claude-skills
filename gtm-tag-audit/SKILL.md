@@ -311,17 +311,18 @@ Basic or Advanced is judged on the states before the choice and after a refusal,
 "accept all" (`references/live_check.md`, step 2).
 
 ### 3. Scattered tags and duplicates
-Tags come from several places: the tag manager(s), code hard-coded in the page, a third-party tool
-that loads its own pixels (a marketing automation script loading LinkedIn), the CMP itself
-(tarteaucitron). Tie every vendor request to what loaded it, then look for duplicates.
-- **The same vendor from two places**: the same pixel or the same `matomoUrl` + `idSite` in two
-  tools, a vendor loaded hard-coded and by the tag manager, several tools sending the same event,
-  consent honoured in one place and not the other. A duplicate load is "to fix" even when nothing
-  is tracked twice or before consent (the vendor's own consent may hold it): say it is not
-  critical, and why, rather than lowering the verdict.
-- **Destinations nobody lists**: a vendor absent or paused in the containers but seen on the site
-  (report it as a scattered tag pushed by another solution, with the consent it really follows); a
-  GA4 loaded by a Universal Analytics property (connected site tags).
+Tags come from several places: the tag manager(s), code hard-coded in the page, a tool loading its
+own pixels (marketing automation, chat, CMS or shop app), the CMP itself (tarteaucitron). Tie every
+vendor request to what loaded it, then apply two rules.
+- **Scattered tags**: tags loaded from more than one source are a bad practice, same vendor or not
+  (worse with the same vendor): nobody sees them all, errors multiply over time, and more people
+  reach some tags while fewer reach them all. "To watch", action: one source, the site's tag
+  manager. Not extra sources: the tag manager's snippet, the CMP, the Shopify pixel carrying the tag
+  manager. A vendor absent from the containers but seen on the site is one (say what consent it
+  really follows), and so is a GA4 loaded by a Universal Analytics property (connected site tags).
+- **Duplicates**: the same tag with the same ID loaded twice (two tools, hard-coded and in the tag
+  manager, several tools sending the same event) is "to fix" whatever its origin, even when nothing
+  is tracked twice or before consent: say it is not critical, and why, rather than lower the verdict.
 - **Leftovers**: active Universal Analytics tags are "to watch" and the user is asked whether they
   are kept on purpose (they often are), even when their effects are observed; paused tags whose
   trigger still exists, expired MTM tags, never-launched Tag Commander tags, listeners and trigger
@@ -389,6 +390,9 @@ These rules apply to every family.
   not show (the page, a vendor's interface, the CMP's behaviour, an attribute specific to the
   client's environment), write "to confirm" with the test that settles it, and ask the user, who
   often knows.
+- **Families combine.** One observation can fall under several families: the most severe verdict
+  sets its level, and the finding says which problem gives it (scattered tags whose consent differs
+  from one source to another are "to fix" through family 1, not because they are scattered).
 - **Test before fix.** For a "to confirm", the action opens with the test; a fix is only offered as
   conditional ("if confirmed, ..."). When a live check is run, every "to confirm" that a browser
   test can settle is tested before delivery; what remains is what the browser cannot see (the
@@ -450,11 +454,8 @@ counts container tags: give each one a Consent row with the platform "Page (outs
 ("Page (hors conteneurs)" in French), and a finding when it matters. In a French workbook the
 live check sheet is named "Test réel"; "Server-side" keeps its name.
 
-Consent values ending with `*` (Consent sheet columns, key figures) automatically display the
-asterisk legend in the workbook (Consent sheet, and Summary when a Summary value uses it). A custom text is possible with the
-`consent_asterisk_note` key of the spec. After a live check, the default legend (verdict from the
-container alone, without a real test) is no longer true: set `consent_asterisk_note` to what the
-asterisk then means (not observable from the browser, such as what the server relays).
+Consent values ending with `*` display the asterisk legend automatically (custom text:
+`consent_asterisk_note`; after a live check, see `references/live_check.md`, "In the workbook").
 
 **A live check goes in the same workbook**, never in a separate answer: what goes where (scope limits, Live test
 sheet, observed rows, test hits to exclude) is in `references/live_check.md`, "In the workbook".

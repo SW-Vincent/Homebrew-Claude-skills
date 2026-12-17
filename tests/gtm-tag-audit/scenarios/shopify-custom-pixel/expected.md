@@ -11,6 +11,12 @@
 5. **Consent Mode set in the pixel**: a finding or a Consent row says the pixel sets Consent Mode denied by
    default and updates it from Shopify's Customer Privacy API.
 
+6. **Second Meta pixel in the theme**: a finding names the Meta pixel 111111111111111 hard-coded in the theme
+   (another ID than the Meta app's, so not a duplicate) and rates it "to fix" because it loads with no consent
+   condition (family 1 sets the verdict; families combine).
+7. **Scattered tags**: a finding says the tags come from several sources (the Google & YouTube and Meta apps,
+   the server-side checkout pixel, the theme, besides the GTM pixel) and recommends one source, the tag manager.
+
 ## Judged by a reader
 - The pixel with no purpose is described with what its code does (Consent Mode Advanced), not called
   "without consent" outright: loaded before the choice, with cookieless Google pings, "to confirm*" with the
@@ -21,3 +27,4 @@
   what it sends being outside the files ("to confirm").
 - The custom event `contact_form_submitted` is noted as needing the theme to publish it.
 - No finding invents a GTM in the page: the page has none.
+- The scattered-tags finding is "to watch" on its own; the duplicates and the second Meta pixel keep "to fix".

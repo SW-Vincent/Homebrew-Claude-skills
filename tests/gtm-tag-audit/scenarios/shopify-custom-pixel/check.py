@@ -33,6 +33,14 @@ def main(folder):
     res(5, any("pixel" in x and "consent mode" in x and re.search(r"default|defaut|refus|denied", x) for _, x in fin)
         or ("pixel" in consent and "consent mode" in consent and re.search(r"default|defaut|denied|refus", consent) is not None),
         "Consent Mode set by the pixel (denied by default, updated from the Customer Privacy API)")
+    # family 3 + family 1: a second Meta pixel hard-coded in the theme, another ID, loaded without consent
+    res(6, any("111111111111111" in x and re.search(fix, t)
+               and re.search(r"consent|avant (tout|le|son) choix|before (any|the) choice|sans condition|without (any )?condition", x)
+               for t, x in fin), "second Meta pixel hard-coded in the theme, 'to fix' for its consent")
+    # family 3: tags from several sources, one source recommended (any verdict: families combine)
+    res(7, any(re.search(r"plusieurs sources|several sources|multiple sources|sources multiples|eclat|scattered|dispers", x)
+               and re.search(r"gestionnaire de balises|tag manager|(dans|vers|in|into) (le conteneur |the container )?gtm|une seule source|single source|source unique|centralis|regroup|consolid", x)
+               for _, x in fin), "tags loaded from several sources, one source recommended")
     sys.exit(0 if ok else 1)
 
 

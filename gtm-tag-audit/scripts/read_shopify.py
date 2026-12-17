@@ -85,6 +85,24 @@ def _ids(text):
 VENDOR_ID_KEYS = (("pixel_id", "Meta"), ("pixelCode", "TikTok"), ("tagId", "Pinterest"), ("snapPixelId", "Snapchat"))
 
 
+# vendor code found in the page, a pixel's code or a container tag: (signature, ID pattern)
+VENDOR_CODE = {
+    "Meta": (r"fbq\s*\(|fbevents\.js", r"""fbq\(\s*['"]init['"]\s*,\s*['"](\d{10,20})|"pixelId":\s*"(\d{10,20})(?=")"""),
+    "TikTok": (r"\bttq\.|analytics\.tiktok\.com", r"""ttq\.load\(\s*['"]([A-Z0-9]{15,25})"""),
+    "Pinterest": (r"\bpintrk\s*\(|s\.pinimg\.com/ct", r"""pintrk\(\s*['"]load['"]\s*,\s*['"](\d{10,16})"""),
+    "Snapchat": (r"\bsnaptr\s*\(|sc-static\.net/scevent", r"""snaptr\(\s*['"]init['"]\s*,\s*['"]([\w-]{20,40})"""),
+}
+
+
+def vendors_in(text):
+    """{vendor: [IDs]} for the vendor code found in a text (an empty list when the ID is not readable)."""
+    out = {}
+    for vendor, (sig, idp) in VENDOR_CODE.items():
+        if re.search(sig, text or "") or (vendor == "Meta" and re.search(r'"pixelId":\s*"\d{10,20}"', text or "")):
+            out[vendor] = sorted({x for m in re.finditer(idp, text) for x in m.groups() if x})
+    return out
+
+
 def app_vendor_id(conf):
     """The vendor's own ID in an app pixel's configuration (Meta pixel ID, TikTok pixel code...)."""
     for key, _ in VENDOR_ID_KEYS:
@@ -140,6 +158,7 @@ def read_page(html):
     page = html if i < 0 else html[:i] + html[i + len(json.dumps(px)):]
     outside = re.sub(r"webPixelsConfigList.*?\]\s*,\s*isMerchantRequest", "", html, flags=re.S)
     out["tags_in_page"] = _ids(outside)
+    out["vendors_in_page"] = vendors_in(outside)
     for row in out["pixels"]:
         if row.get("vendor_id"):
             row["vendor_id_in_page"] = row["vendor_id"] in outside
@@ -195,6 +214,7 @@ def read_pixel(code):
     c["pushed"] = pushes[:12]
     # a key of the storefront API read on the pixel's object (or the reverse): always undefined
     c["wrong_keys"] = sorted(set(re.findall(r"customerPrivacy\??\.(analyticsAllowed|preferencesAllowed)\b", body)))
+    out["vendors"] = vendors_in(body)
     out["server_hosts"] = sorted(set(h for h in re.findall(r"https?://([a-z0-9.-]+)", body)
                                      if not re.search(r"googletagmanager|google-analytics|shopify|cdn\.|privacy-center", h)))[:10]
     return out
@@ -224,6 +244,48 @@ def cross_check(page, pixels, view, codes=()):
             found.append({"what": "same %s ID loaded by its Shopify app and by the %s"
                           % ((p.get("vendor") or "vendor").replace(" (to confirm)", ""), " and the ".join(where)),
                           "id": vid})
+    # family 3, scattered tags: every source that loads tags besides the tag manager
+    gtm_carriers = [p for p in page["pixels"] if p["type"] == "CUSTOM" and re.search(r"\bgtm\b|tag manager", p.get("name") or "", re.I)]
+    if not gtm_carriers and any("gtm.js" in r.get("loads", []) for r in pixels):
+        gtm_carriers = [p for p in page["pixels"] if p["type"] == "CUSTOM"][:1]
+    sources, other_apps = [], []
+    for p in page["pixels"]:
+        if p in gtm_carriers:
+            continue
+        if p["type"] == "APP":
+            if p.get("vendor"):
+                sources.append("Shopify app " + p["vendor"].replace(" (to confirm)", ""))
+            else:
+                other_apps.append(str(p.get("app_id")))
+        else:
+            sources.append("custom pixel " + (p.get("name") or p["id"]))
+    theme = sorted(page.get("vendors_in_page", {})) + [i for i in page.get("tags_in_page", []) if not i.startswith("GTM-")]
+    if theme:
+        sources.append("theme (hard-coded): " + ", ".join(theme))
+    has_tm = bool(gtm_carriers or page.get("gtm_in_page") or view)
+    if sources and (has_tm or len(sources) > 1):
+        found.append({"what": "tracking tags loaded from %d source(s) besides the tag manager: scattered tags" % len(sources),
+                      "sources": sources})
+    if other_apps:
+        # apps whose pixel serves the app itself (reviews, wishlist, loyalty...) cannot move to a tag manager:
+        # listed apart, as sources whose vendor and purposes are still to check
+        found.append({"what": "%d other app pixel(s), vendor to identify (often the app's own function: reviews, "
+                              "wishlist, loyalty): sources to list, check their purposes" % len(other_apps),
+                      "sources": ["Shopify app " + a for a in other_apps]})
+    # the same vendor loaded by its app and elsewhere with another ID: scattered, not a duplicate
+    elsewhere = {}
+    for where, vs in [("page", page.get("vendors_in_page", {}))] + [("custom pixel", r.get("vendors", {})) for r in pixels] \
+            + [("container", vendors_in(t)) for t in tag_texts]:
+        for v, ids in vs.items():
+            for i in ids:
+                elsewhere.setdefault(v, {}).setdefault(i, set()).add(where)
+    for p in page["pixels"]:
+        v = (p.get("vendor") or "").replace(" (to confirm)", "")
+        if p.get("vendor_id") and v in elsewhere:
+            for i, wh in sorted(elsewhere[v].items()):
+                if i != p["vendor_id"]:
+                    found.append({"what": "%s loaded by its Shopify app (%s) and by the %s with another ID: scattered, "
+                                  "not a duplicate" % (v, p["vendor_id"], " and the ".join(sorted(wh))), "id": i})
     app_ids = {i for p in page["pixels"] for i in p.get("tag_ids", [])}
     gtm_ids = set()
     if view:
@@ -315,6 +377,8 @@ def main(argv=None):
     for f in out["cross_check"]:
         print("Check    : %s%s%s" % (f["what"], " (%s)" % f["id"] if f.get("id") else "",
                                     " (tags %s)" % ", ".join(f["where"]) if f.get("where") else ""))
+        for x in f.get("sources", []):
+            print("           - " + x)
     for n in page["notes"]:
         print("Note     : " + n)
     return out

@@ -244,6 +244,10 @@ written `live_playwright.py` below.
 
 ## In the workbook
 
+After a live check, the default asterisk legend (verdict from the container alone, without a real test) is
+no longer true: set `consent_asterisk_note` to what the asterisk then means (not observable from the
+browser, such as what the server relays).
+
 **A live check goes in the same workbook**, never in a separate answer: what was tested, what was
 not and why go in `scope_limits`; a **Live test** sheet (`live_test`
 key: one row per step and consent state, one column per destination, saying what left and from
