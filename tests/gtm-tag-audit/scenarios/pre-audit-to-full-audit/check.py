@@ -36,11 +36,14 @@ def main(folder):
         "tag 70 paused and read from the export")
     res(3, "80" not in rows and "81" not in rows, "infrastructure tags out of the Tags sheet")
     fin = [norm(f.get("title", "") + " " + f.get("text", "")) for f in spec.get("findings", spec.get("constats", []))]
-    stale = [f for f in fin if re.search(r"\b70\b", f) and re.search(r"unknown|inconnu|not determinable|non determinable|indeterminable", f)]
+    # "unknown in the pre-audit" recalls the past state and is fine; a finding still calling it unknown now is not
+    past = r"(unknown|inconnue?|illisible|unreadable|not determinable|non determinable|indeterminable)s? (in|au|dans le|from the|a l'?issue du) (the )?pre-?audit"
+    stale = [f for f in fin if re.search(r"\b70\b", f)
+             and re.search(r"unknown|inconnu|not determinable|non determinable|indeterminable", re.sub(past, "", f))]
     revised = [f for f in fin if re.search(r"\b70\b", f) and re.search(r"legacy affiliate|comment|empty|vide|nothing|rien|aucun", f)]
     res(4, not stale and bool(revised), "finding on tag 70 revised with what the export shows")
     src = [norm(s.get("source")) + "|" + norm(s.get("version")) for s in spec.get("sources", []) if norm(s.get("platform")).startswith("gtm")]
-    res(5, any("export" in s and s.endswith("|12") for s in src) and any(("client" in s or "code" in s) and s.endswith("|12") for s in src),
+    res(5, any("export" in s and re.search(r"\|v?12\b", s) for s in src) and any(("client" in s or "code" in s) and re.search(r"\|v?12\b", s) for s in src),
         "client code and export, both version 12, in the Scope table")
     dup = [i for i, c in Counter(str(t.get("id")) for t in gtm).items() if c > 1]
     res(6, not dup, "one row per GTM tag" + (" (duplicates: %s)" % dup if dup else ""))
