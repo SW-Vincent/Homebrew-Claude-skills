@@ -269,6 +269,11 @@ tool or through home-made logic re-reading the CMP (more fragile, to flag).
   to the CMP in JavaScript, such as `tarteaucitron.job.push(...)`; a tracker command next to the
   container snippet), and which third-party scripts or iframes load with no gating at all (maps,
   videos, chat), on the pages read: the list is not exhaustive.
+- **Its security policy.** Read the response headers too, on each production host and on the pages
+  where conversions fire: a Content-Security-Policy can block the container's destinations whatever
+  the container does (Google's Tag Diagnostics alert on security settings points there). Compare
+  with `scripts/check_csp.py`; method, GTM's behaviour under a nonce policy and verdicts in
+  `references/csp.md`.
 
 **Rule of caution.** What the container does not show does not prove that it does not exist. Any
 verdict that rests on the absence of a mechanism in the container carries an **asterisk (`*`)** and
@@ -520,6 +525,9 @@ choice in the banner). It is what a client reads before opening the file.
 - `scripts/extract_container.py`: format detection and resolved extraction.
 - `scripts/live_playwright.py`: live check in headless Chrome from the cloud (full HAR and JSON
   record, unfiltered inventory, cookies set by the server, egress country, Didomi country override).
+- `references/csp.md`: Content-Security-Policy: reading the policies, what GTM does under a nonce or
+  `'strict-dynamic'` policy, vendors' requirements with their sources.
+- `scripts/check_csp.py`: compares the policies of the site's pages with what the container needs.
 - `scripts/merge_views.py`: combines the client code and the export of one version (names, paused
   tags, client-code-only settings, differences between the two) and carries a pre-audit spec forward.
 - `scripts/build_audit_xlsx.py`: Excel generator (spec check, 4 to 6 sheets, formulas, formatting,
