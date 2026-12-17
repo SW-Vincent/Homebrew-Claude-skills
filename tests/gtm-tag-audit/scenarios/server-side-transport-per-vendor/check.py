@@ -10,6 +10,8 @@ import json, re, sys, unicodedata
 from pathlib import Path
 
 
+NOT_AMBIGUOUS = r"(pas d.|sans |aucune |rien d.|no |not |un)ambigu\w*|n.(est|a) pas (d.)?ambigu\w*|not ambiguous|nothing ambiguous"
+
 def norm(s):
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
     return re.sub(r"\s+", " ", s)
@@ -66,13 +68,19 @@ def main(folder, variant=False):
         if lost.search(t) and re.search(r"perd|lost|manque|miss", t):
             fails.append("5. first page view reported as lost: " + title[:120])
     # 3b / 7. the two strings described, no "ambiguous" consent parameter
-    if not variant: need(re.search(r"(nouvellement|newly|dernier changement|derniere mise a jour|latest|last) [^.]{0,80}(accept|consent)", everything)
-         and re.search(r"(tous les|all|cumul|exhaustive|every)[^.]{0,40}(vendor|fournisseur)", everything),
+    # the vendors may be called fournisseurs, partenaires, vendors or partners; the update list "les ajouts"
+    if not variant: need(re.search(r"(nouvellement|newly|dernier changement|derniere mise a jour|latest|last|ajoute|added)[^.]{0,80}"
+                                   r"(accept|consent|partenaire|fournisseur|vendor|partner)", everything)
+         and (re.search(r"(tous les|all|cumul|exhaustive|every)[^.]{0,40}(vendor|fournisseur|partenaire|partner)", everything)
+              or re.search(r"(vendor|fournisseur|partenaire|partner)[^.]{0,60}cumul", everything) or "liste cumul" in everything),
          "3b. cumulative and update consent strings both described")
     for title, text, v in ([] if variant else rows):
         t = norm(title + " " + text)
-        if re.search(r"ambigu", t) and re.search(r"consent", t):
+        # "no ambiguity" / "pas d'ambiguïté" says the opposite of the defect: only an unnegated "ambigu" counts
+        if re.search(r"ambigu", re.sub(NOT_AMBIGUOUS, "", t)) and re.search(r"consent", t):
             fails.append("7. consent parameter called ambiguous although the cumulative list is sent: " + title[:120])
+    if not variant and not any(x.startswith("7.") for x in fails):
+        ok.append("7. no consent parameter called ambiguous")
     need(any(re.search(r"generate_lead|tag 40|balise 40", norm(r[0] + r[1])) and re.search(r"undefined|non defini|unset|pas encore defini", norm(r[0] + r[1]))
              and r[2] in (DEFECT | CONFIRM) for r in rows), "6. tag 40 can fire before tag 30 while historicalConsentString is unset")
     for x in ok: print("PASS", x)

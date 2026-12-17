@@ -627,3 +627,127 @@ class TestMergeViews(unittest.TestCase):
         self.assertNotIn("80", rows)  # infrastructure tags never enter the Tags sheet
         with tempfile.TemporaryDirectory() as tmp:  # the carried spec still builds
             build_audit_xlsx.build_workbook(new, os.path.join(tmp, "full.xlsx"))
+
+
+class TestCheckCsp(unittest.TestCase):
+    """check_csp.py: reading a policy as browsers do, and what the example container needs."""
+
+    @classmethod
+    def setUpClass(cls):
+        import check_csp
+        cls.c = check_csp
+        _, cls.view = extract(example("gtm_client_code_example.js"))
+        cls.page = "https://www.example-shop.com/checkout"
+
+    def run_page(self, headers, html=None, view=None, tld="fr"):
+        view = view or self.view
+        products, hosts, notes = self.c.needs(view, tld)
+        pols = self.c.read_policies(headers, html)
+        return self.c.check_page(self.page, pols, view, products, hosts, html), notes
+
+    def whats(self, res):
+        return [f["what"] for f in res["findings"]]
+
+    def test_last_response_and_several_policies(self):
+        h = ("HTTP/2 302\ncontent-security-policy: default-src 'none'\n\nHTTP/2 200\n"
+             "Content-Security-Policy: img-src 'self', connect-src https://a.example-shop.com\n"
+             "content-security-policy-report-only: script-src 'self'\n")
+        pols = self.c.read_policies(h)
+        self.assertEqual([(p["kind"], sorted(p["directives"])) for p in pols],
+                         [("enforced", ["img-src"]), ("enforced", ["connect-src"]), ("report-only", ["script-src"])])
+        meta = '<meta http-equiv="Content-Security-Policy" content="connect-src \'self\'; frame-ancestors \'none\'">'
+        self.assertEqual(self.c.read_policies("HTTP/2 200\n", meta)[0]["directives"], {"connect-src": ["'self'"]})
+
+    def test_source_matching(self):
+        from urllib.parse import urlsplit as u
+        page = u(self.page)
+        m = self.c.source_matches
+        self.assertTrue(m("https://*.google-analytics.com", u("https://region1.google-analytics.com/g/collect"), page))
+        self.assertFalse(m("https://*.google-analytics.com", u("https://google-analytics.com/"), page))
+        self.assertFalse(m("'self'", u("https://sgtm.example-shop.com/g/collect"), page))   # a subdomain is not 'self'
+        self.assertTrue(m("https:", u("https://any.example.org/"), page))
+        self.assertFalse(m("https://www.google.com/recaptcha/", u("https://www.google.com/pagead/1p-conversion"), page))
+        self.assertTrue(m("www.google.com", u("https://www.google.com/x"), page))
+        # no directive and no default-src: allowed; default-src is the fallback
+        pol = {"directives": self.c.parse_policy("default-src 'self'")}
+        self.assertFalse(self.c.url_allowed(pol, "img-src", u("https://www.google.com/"), page)[0])
+        self.assertTrue(self.c.url_allowed({"directives": {}}, "img-src", u("https://www.google.com/"), page)[0])
+
+    def test_nonce_blocks_inline_custom_html_strict_dynamic_does_not(self):
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: script-src 'nonce-abc' 'unsafe-inline'\n")
+        f = [x for x in res["findings"] if x["what"].startswith("custom HTML")]
+        self.assertEqual(f[0]["tags"], ["10", "50", "60"])
+        self.assertIn("nonce does not cover them", f[0]["detail"])            # 'unsafe-inline' is ignored with a nonce
+        self.assertIn("container loading", self.whats(res))                  # depends on the snippet carrying the nonce
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: script-src 'nonce-abc' 'strict-dynamic' 'unsafe-eval'\n")
+        self.assertFalse([w for w in self.whats(res) if w.startswith("custom HTML")])
+
+    def test_snippet_nonce_read_in_the_page(self):
+        h = "HTTP/2 200\ncontent-security-policy: script-src 'nonce-abc'\n"
+        classic = ('<script nonce="abc">(function(w,d,s,l,i){var j=d.createElement(s);'
+                   'j.src="https://www.googletagmanager.com/gtm.js?id="+i;})(window,document,"script","dataLayer","GTM-XXXXXXX");</script>')
+        aware = classic.replace('j.src=', 'var n=d.querySelector("[nonce]");n&&j.setAttribute("nonce",n.nonce);j.src=')
+        res, _ = self.run_page(h, classic)
+        f = [x for x in res["findings"] if x["what"] == "container loading"]
+        self.assertIn("does not pass the nonce", f[0]["detail"])
+        res, _ = self.run_page(h, aware)
+        self.assertNotIn("container loading", self.whats(res))
+        res, _ = self.run_page(h, classic.replace(' nonce="abc"', ""))
+        self.assertIn("has no nonce", [x for x in res["findings"] if x["what"] == "container loading"][0]["detail"])
+
+    def test_js_variables_need_unsafe_eval(self):
+        v = copy.deepcopy(self.view)
+        v["variables"].append({"id": "m9", "type": "__jsm", "code": "(function(){return 1})()"})
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: script-src 'self' 'unsafe-inline' https://www.googletagmanager.com\n", view=v)
+        f = [x for x in res["findings"] if x["what"].startswith("Custom JavaScript")]
+        self.assertEqual(f[0]["variables"], ["m9"])
+
+    def test_container_blocked_without_its_host(self):
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: script-src 'self' 'unsafe-inline'\n")
+        f = [x for x in res["findings"] if x["what"] == "container loading"][0]
+        self.assertEqual(f["missing"], ["www.googletagmanager.com"])
+
+    def test_products_missing_and_partial_domains(self):
+        res, notes = self.run_page("HTTP/2 200\ncontent-security-policy: img-src https://www.google.com; "
+                                   "connect-src https://region1.google-analytics.com https://www.google.com\n")
+        by = {f["what"]: f for f in res["findings"]}
+        self.assertIn("www.googleadservices.com", by["Google Ads"]["missing"]["connect-src"])
+        self.assertIn("www.google.fr", by["Google Ads"]["missing"]["img-src"])
+        # a policy without script-src-elem: the directive that decides is named, to fix the right one
+        res2, _ = self.run_page("HTTP/2 200\ncontent-security-policy: default-src 'self'\n")
+        ads2 = [f for f in res2["findings"] if f["what"] == "Google Ads"][0]
+        self.assertIn("script-src-elem (falls back to default-src)", ads2["missing"])
+        self.assertIn("*.google-analytics.com (only some subdomains listed)", by["Google Analytics 4"]["partial"]["connect-src"])
+        # the server-side endpoint of the example (sgtm subdomain) must be listed by name
+        ss = [f for f in res["findings"] if f["what"].startswith("Server-side endpoint")][0]
+        self.assertEqual(ss["missing"]["connect-src"], ["sgtm.example-shop.com"])
+        self.assertIn("Google Ads", by)
+        _, notes = self.run_page("HTTP/2 200\n", tld="")
+        self.assertTrue(any("--google-tld" in n["note"] for n in notes))
+
+    def test_report_only_and_no_policy_block_nothing(self):
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy-report-only: default-src 'self'\n")
+        self.assertEqual(len(res["findings"]), 1)                            # one line, not one per product
+        self.assertFalse(res["findings"][0]["blocks"])
+        self.assertIn("Google Ads", res["findings"][0]["what"])
+        res, _ = self.run_page("HTTP/2 200\nserver: x\n")
+        self.assertEqual(res["findings"][0]["blocks"], None)
+
+    def test_matomo_tracker_host_not_documentation_links(self):
+        v = {"tags": [{"id": "5", "type": "__html", "status": "active", "params": {"vtp_html":
+             '<script>var u="https://analytics.example-shop.com/";_paq.push(["setTrackerUrl",u+"matomo.php"]);'
+             '/* see https://matomo.org/faq/general/faq_146/ */</script>'}}], "variables": [], "server_side": []}
+        products, _, _ = self.c.needs(v, "")
+        self.assertEqual(list(products), ["Matomo (analytics.example-shop.com)"])
+
+    def test_image_pixels_and_noscript_in_custom_html(self):
+        # tag 60 of the example builds an image pixel in JavaScript (new Image().src)
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: img-src 'self'\n")
+        f = [x for x in res["findings"] if x["what"] == "host read in the code"]
+        self.assertEqual([(x["tags"], x["missing"]) for x in f], [(["60"], {"img-src": ["pixel.display-network-example.net"]})])
+        v = {"tags": [{"id": "7", "type": "__html", "status": "active", "params": {"vtp_html":
+             '<noscript><img src="https://px.vendor-example.com/n.gif"></noscript><img src="https://px2.vendor-example.com/i.gif">'}}],
+             "variables": [], "server_side": []}
+        res, _ = self.run_page("HTTP/2 200\ncontent-security-policy: img-src 'self'\n", view=v)
+        hosts = [h for x in res["findings"] if x["what"] == "host read in the code" for h in x["missing"]["img-src"]]
+        self.assertEqual(hosts, ["px2.vendor-example.com"])

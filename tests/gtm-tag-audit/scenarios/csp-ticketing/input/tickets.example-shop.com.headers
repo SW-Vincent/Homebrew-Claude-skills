@@ -1,0 +1,8 @@
+HTTP/2 302
+location: https://tickets.example-shop.com/
+content-security-policy: default-src 'self'
+
+HTTP/2 200
+content-type: text/html; charset=utf-8
+content-security-policy: base-uri 'self'; default-src 'self'; script-src 'unsafe-inline' 'self' https://www.googletagmanager.com https://googleads.g.doubleclick.net https://connect.vendor-example.com https://cdn.ticketing-vendor.example; img-src 'self' data: https://www.google.com https://www.google.fr https://cdn.ticketing-vendor.example; connect-src 'self' https://region1.google-analytics.com https://www.google.com https://api.ticketing-vendor.example; frame-src 'self' https://www.google.com
+
