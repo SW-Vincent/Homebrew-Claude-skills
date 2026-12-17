@@ -58,3 +58,14 @@ its folder name here.
     normal except on a page holding the element; potentially unused vendors are still listed.
 22. The list of third parties called before consent is not exhaustive (some are called on some pages only).
 23. A finding marked "to confirm" and not tested never comes with a fix.
+
+## Page security policy
+
+24. Under a nonce policy, the scripts GTM injects (template `injectScript`, external scripts of custom HTML
+    tags) carry the page's nonce and are not blocked; only custom HTML inline scripts are, and Custom
+    JavaScript variables come back empty without `'unsafe-eval'` (tested on GTM's runtime, 2026-12-17).
+    A finding that says the nonce blocks a template's script is wrong. Scenario: `csp-ticketing` (read by
+    a reader: added after its first runs, where both runs of the version without `references/csp.md`
+    made that error).
+25. A destination outside a policy read in the response headers is "to confirm" until the live check shows
+    the violation in the console; a Report-Only policy blocks nothing. Scenario: `csp-ticketing`.

@@ -49,6 +49,9 @@ intended" on them needs an observation, not the container's intent.
   which also shows which tags fired or were blocked at each event;
 - check that each custom consent script produces what it should (the event it pushes and its
   values) and read the console for errors: an error in a custom HTML tag does not break the page;
+- on a page with a Content-Security-Policy (`references/csp.md`), read the violations in the console
+  ("Refused to load / connect / frame") at each step: one that hits a destination of the container
+  under an enforced policy is "to fix (observed)", naming the tag, the host and the directive;
 - after the choice, on the same page and without reloading, replay an action (click, scroll,
   simulated form) and check that consented tags fire; after a withdrawal, that they no longer do;
 - **CMP blocked** (a known case, always tested): load a page with the CMP's script blocked, as a

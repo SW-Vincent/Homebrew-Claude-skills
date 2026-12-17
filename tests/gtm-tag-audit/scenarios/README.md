@@ -18,8 +18,8 @@ run by a model in a fresh conversation, or by agents with no context, never by t
    wrong too (a finding saying "this is not a duplicate" once failed the duplicate check).
 4. Then read `expected.md`, "Judged by a reader", on at least one output per scenario.
 
-For gtm-tag-audit, one run of one scenario costs about 130k tokens and 4 to 5 minutes; 3 scenarios × 2
-versions × 2 runs is 12 audits. The live check on a real site is not in these scenarios.
+For gtm-tag-audit, one run of one scenario costs about 130k to 160k tokens and 4 to 6 minutes; 5 scenarios ×
+2 versions × 2 runs is 20 audits (the old version's runs can be reused when `main` has not changed since). The live check on a real site is not in these scenarios.
 
 Prompt given to each agent (adapt the paths):
 
