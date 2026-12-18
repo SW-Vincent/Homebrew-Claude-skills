@@ -44,10 +44,16 @@ also hosts GTM, these settings say whether MTM reads GTM's dataLayer.
   Verified byte for byte on a real container (22 tags out of 22). It is impossible to recover a
   name from the hash, but possible to **validate a candidate name**: `md5(candidate_name)` must
   give the value in the file.
-- Triggers and variables carry the name of their **type** (for example a trigger named `DomReady`
-  whatever its real name).
+- Triggers carry the name of their **type** (for example a trigger named `DomReady` whatever its
+  real name).
 - Variable references `{{Name}}` are replaced by the inlined variable object: a composed text
-  becomes `{"joinedVariable": ["text ", {variable}, " rest"]}`.
+  becomes `{"joinedVariable": ["text ", {variable}, " rest"]}`. **These inlined copies keep the
+  variable's interface name**; only the container's own `variables` list replaces each name by the
+  type. Checked on seven real containers. `extract_container.py` matches the two (same type and
+  settings): the view's `variables` list gives each variable with its name, what it reads (full
+  code of a JavaScript variable), its lookup table, default value and the tags and triggers that use
+  it. A variable used by nothing has no inlined copy, so its name is lost: the script lists it by
+  what it reads.
 - A single environment is visible (`environment`, usually `live`): no draft, no other version.
 
 **What is kept**: the IDs of tags, triggers and variables (identical to the interface), the full
@@ -80,7 +86,8 @@ paused tag could be checked). Never conclude "no paused tag" from the client cod
 |---|---|
 | `idtag`, `idtrigger`, `idvariable` | `id` (identical) |
 | `name` of the tag | `md5(name)` |
-| `name` of the trigger, variable | name of the type |
+| `name` of the trigger | name of the type |
+| `name` of the variable | kept in its inlined copies, the type in the `variables` list |
 | `fire_trigger_ids`, `block_trigger_ids` | `fireTriggerIds`, `blockTriggerIds` |
 | `fire_limit`, `fire_delay` | `fireLimit`, `fireDelay` |
 | `start_date`, `end_date` | `startDate`, `endDate` |
@@ -135,7 +142,9 @@ Also look for a `CustomHtml` tag that calls `_paq.push(['setConsentGiven'])` (or
 (a `CustomJsFunction` variable on a cookie, a `CustomEvent` event).
 
 Verdict to write in the report: "consent required by the configuration: yes/no, granted by tag X on
-event Y".
+event Y". The script's `Matomo` line gives it for each configuration variable (`consent_summary` in
+`meta.matomo_configs` of the view), with the tracker modules turned on and the tags that use it; a
+`CustomHtml` tag that calls Matomo consent methods is listed on the `Consent` line.
 
 **Asterisk.** If `requireConsent` and `requireCookieConsent` are both false and no tag drives
 consent, do not write "Matomo measures without consent": the CMP may block the MTM container (or
@@ -161,6 +170,11 @@ thing.
   domains called.
 - **`CustomJsFunction` variables** used in conditions: read their code, this is where home-made
   consent logic hides.
+- **Mechanical checks.** The script's `Checks` lines cover MTM too: blockers that last for the page
+  or come too late (below), a regex pattern under a plain-text comparison, a query string searched
+  in `PagePath`, contradictory conditions, a tag blocked by its own trigger, identical tags, several
+  page view tags to the same site on one trigger, triggers and variables used by nothing. Report
+  each with its verdict; a lasting blocker is a defect only when it excludes one case.
 - **Blocking lasts until the page is reloaded.** Checked in the engine source
   (`matomo-org/tag-manager`, `javascripts/tagmanager.js`) and on live sites: when one of a tag's
   `block_trigger_ids` is met, the engine marks the tag as blocked, and nothing unblocks it for the
