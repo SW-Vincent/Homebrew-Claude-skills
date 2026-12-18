@@ -847,6 +847,160 @@ def _export_refs(obj, variables, acc, depth=0):
             _export_refs(variables[name], variables, acc, depth + 1)
 
 
+
+# Server containers: clients receive the requests, transformations change the event data each tag receives
+# (Google, server-side transformations: allow, augment, exclude; default order Allow, Augment, Exclude).
+TRANSFO_KINDS = {"tf_exclude_params": "Exclude parameters", "tf_allow_params": "Allow parameters (allowlist)",
+                 "tf_augment_event": "Augment event"}
+CLIENT_KINDS = {"gaaw_client": "GA4 client"}
+
+
+def _list_values(p, key):
+    """Values of a LIST of MAPs, e.g. excludedParamsTable -> [excludedParams values]."""
+    out = []
+    for m in (p or {}).get("list") or []:
+        d = {x.get("key"): x.get("value") for x in m.get("map", [])}
+        if key in d:
+            out.append(d[key])
+    return out
+
+
+def _client_row(c):
+    params = {}
+    for p in c.get("parameter", []) or []:
+        params[p.get("key")] = p.get("value") if "value" in p else (p.get("list") or p.get("map"))
+    typ = c.get("type")
+    bits = []
+    if typ == "gaaw_client":
+        bits.append("default paths %s" % ("on" if _truthy(params.get("activateDefaultPaths")) else "off"))
+        cm = params.get("cookieManagement")
+        if cm == "server" and params.get("cookieName"):
+            age = params.get("cookieMaxAgeInSec")
+            bits.append("cookie %s managed by the server (domain %s, max age %s)" % (
+                params.get("cookieName"), params.get("cookieDomain") or "auto",
+                "%s days" % (int(age) // 86400) if str(age or "").isdigit() else age or "default"))
+        elif cm:
+            bits.append("cookie management: %s" % cm)
+    return {"id": str(c.get("clientId")), "name": c.get("name"), "type": typ,
+            "kind": CLIENT_KINDS.get(typ, "custom or other client"), "priority": (c.get("priority") or {}).get("value"),
+            "settings": params, "summary": "; ".join(bits) or "settings in 'settings'"}
+
+
+def server_transformations(cv, tag_rows):
+    """Transformations of a server container, what each does and which tags of the export it touches.
+    Also writes, on each tag row, the transformations that touch it ('transformations')."""
+    by_name = {}
+    for r in tag_rows:
+        by_name.setdefault(r.get("name"), []).append(r)
+    out, notes = [], []
+    for tf in cv.get("transformation", []) or []:
+        prm = {p.get("key"): p for p in tf.get("parameter", []) or []}
+        typ = tf.get("type")
+        val = lambda k: (prm.get(k) or {}).get("value")
+        all_except = _truthy(val("allTagsExcept"))
+        named = [d.get("tagReference") for d in ({x.get("key"): x.get("value") for x in m.get("map", [])}
+                                                 for m in (prm.get("affectedTags") or {}).get("list") or [])]
+        types = []
+        for m in (prm.get("affectedTagTypes") or {}).get("list") or []:
+            d = {x.get("key"): x for x in m.get("map", [])}
+            exc = [e for e in _list_values(d.get("tagTypeExceptions"), "tagReference")]
+            types.append({"type": (d.get("tagType") or {}).get("value"), "except_tags": exc})
+        listed = bool(named or types)
+        cond = val("booleanExpressionString") if _truthy(val("matchingConditionsEnabled")) else None
+        row = {"id": str(tf.get("transformationId")), "name": tf.get("name"), "type": typ,
+               "kind": TRANSFO_KINDS.get(typ, "unknown type (read the export)"),
+               "excluded": _list_values(prm.get("excludedParamsTable"), "excludedParams"),
+               "allowed": _list_values(prm.get("allowedParamsTable"), "allowedParams")
+               or _list_values(prm.get("allowedParamsTable"), "allowedParam"),
+               "augment": [{"parameter": n, "value": v} for n, v in zip(
+                   _list_values(prm.get("augmentEventTable"), "paramName"),
+                   _list_values(prm.get("augmentEventTable"), "paramValue"))],
+               # nothing listed: Google applies a transformation to all tags by default
+               "affected_tags_mode": ("all tags" if not listed else
+                                      "all tags except the listed ones" if all_except else "only the listed tags"),
+               "listed_tags": named, "listed_tag_types": types, "condition": cond,
+               "priority": (tf.get("priority") or {}).get("value") if isinstance(tf.get("priority"), dict)
+               else tf.get("priority")}
+        missing = [n for n in named if n not in by_name]
+        if missing:
+            row["listed_tags_not_found"] = missing
+            notes.append("Transformation %s names tag(s) absent from the export: %s (renamed or deleted tag: "
+                         "check the transformation in the interface)." % (row["id"], ", ".join(missing)))
+        unknown = [k for k in prm if k not in ("excludedParamsTable", "allowedParamsTable", "augmentEventTable",
+                                               "matchingConditionsEnabled", "allTagsExcept", "booleanExpressionString",
+                                               "affectedTags", "affectedTagTypes")]
+        if unknown or typ not in TRANSFO_KINDS:
+            row["other_parameters"] = {k: prm[k].get("value", prm[k].get("list")) for k in unknown}
+        what = ("removes " + ", ".join(row["excluded"]) if row["excluded"] else
+                "keeps only " + ", ".join(row["allowed"]) + " (drops every other parameter, even those Google "
+                "tags need)" if row["allowed"] else
+                "sets " + ", ".join("%s = %s" % (a["parameter"], a["value"]) for a in row["augment"])
+                if row["augment"] else row["kind"])
+        touched = []
+        for r in tag_rows:
+            in_list = r.get("name") in named or any(
+                r.get("type") == ty["type"] and r.get("name") not in ty["except_tags"] for ty in types)
+            hit = True if not listed else (not in_list) if all_except else in_list
+            if hit:
+                touched.append(r["id"])
+                r.setdefault("transformations", []).append(
+                    "%s %s: %s%s" % (row["id"], row["kind"], what, " when " + cond if cond else ""))
+        row["touches_tags"] = touched
+        row["summary"] = "%s -> %s%s%s: %s" % (
+            what, row["affected_tags_mode"],
+            "" if not listed else " (%s)" % "; ".join(
+                ["tag " + n for n in named] +
+                ["type %s%s" % (ty["type"], " except " + ", ".join(ty["except_tags"]) if ty["except_tags"] else "")
+                 for ty in types]),
+            ", when " + cond if cond else "",
+            "touches tags " + ", ".join(touched) if touched else "touches no tag of this export")
+        out.append(row)
+    if out:
+        notes.append("Transformations change the event data the tags receive (default order Allow, Augment, Exclude; a "
+                     "priority changes it). Each tag lists the ones that touch it ('transformations' in --out). Whether "
+                     "a trigger or a variable reads the original or the transformed data is not documented by Google: "
+                     "check in Preview (Show Original) before concluding a condition is blind to a removed parameter.")
+    return out, notes
+
+
+
+def transformation_checks(cv, transformations, variables):
+    """Event data a tag or a trigger reads that a transformation removes (exclude) or does not keep (allow)."""
+    def keypaths(obj):
+        refs = set()
+        _export_refs(obj, variables, refs)
+        return sorted((n, str(_gtm_params(variables[n].get("parameter")).get("keyPath") or ""))
+                      for n in refs if variables[n].get("type") == "ed")
+
+    def removed_by(tf, key):
+        top = key.split(".")[0]
+        if tf["excluded"]:
+            return any(key == x or key.startswith(x + ".") for x in tf["excluded"])
+        if tf["allowed"]:
+            return top not in tf["allowed"]
+        return False
+    checks = []
+    raw_tags = {str(x.get("tagId")): x for x in cv.get("tag", []) or []}
+    for tf in transformations:
+        readers = {}  # (key, variable) -> tags
+        for tid in tf["touches_tags"]:
+            for name, key in keypaths(raw_tags.get(tid, {}).get("parameter")):
+                if key and removed_by(tf, key):
+                    readers.setdefault((key, name), []).append(tid)
+        for (key, name), tids in sorted(readers.items()):
+            checks.append("tag(s) %s read event data '%s' (variable %s) that transformation %s removes for them: "
+                          "probably empty when they run (to confirm in Preview)" % (", ".join(tids), key, name, tf["id"]))
+        trig_hits = []
+        for tr in cv.get("trigger", []) or []:
+            keys = [key for _, key in keypaths([tr.get(k) for k in ("filter", "customEventFilter")]) if key and removed_by(tf, key)]
+            if keys:
+                trig_hits.append("%s#%s (%s)" % (tr.get("name"), tr.get("triggerId"), ", ".join(sorted(set(keys)))))
+        if trig_hits:
+            checks.append("triggers read event data that transformation %s removes: %s. Google does not document whether "
+                          "triggers see the original data: check in Preview that these conditions still work"
+                          % (tf["id"], "; ".join(trig_hits)))
+    return checks
+
 def gtm_export(d, include_infra):
     cv = d.get("containerVersion", d)
     trig = {t["triggerId"]: t for t in cv.get("trigger", [])}
@@ -946,8 +1100,12 @@ def gtm_export(d, include_infra):
     for row in tags:
         if str(row["type"]).startswith("dest_"):
             row["destination"] = destination_info(row["params"].get("destinationId"))
+    clients = [_client_row(x) for x in cv.get("client", []) or []]
+    transformations, tf_notes = server_transformations(cv, tags)
+    checks += transformation_checks(cv, transformations, variables)
     c = cv.get("container", {})
     meta = {"container_public_id": c.get("publicId"), "container_name": c.get("name"),
+            "usage_context": c.get("usageContext"), "_clients": clients, "_transformations": transformations,
             "version_id": cv.get("containerVersionId"), "version_name": cv.get("name"),
             "export_time": d.get("exportTime"), "tags_total": len(tags), "triggers": len(trig), "variables": len(cv.get("variable", [])),
             "custom_templates": templates, "_server_side": list(server_map.values()), "_checks": checks,
@@ -957,6 +1115,7 @@ def gtm_export(d, include_infra):
     notes = ["Interface export: names, triggers, blockers and native consent settings are available.",
              "What each {{Variable}} reads is in the 'variables' list of the view (--out).",
              "Infrastructure tags (listeners) do not exist in an export: the tag count differs from the client code."]
+    notes += tf_notes
     return meta, tags, tviews, notes, cv
 
 
@@ -1668,8 +1827,11 @@ def main():
     server_side = meta.pop("_server_side", [])
     checks = meta.pop("_checks", None)  # None: no mechanical check written for this platform yet
     settings = meta.pop("_settings", None)
+    clients, transformations = meta.pop("_clients", None), meta.pop("_transformations", None)
     view = {"platform": plat, "source": src, "meta": meta, "notes": notes, "tags": tags, "triggers": trigs,
             "variables": variables, "server_side": server_side, "checks": checks}
+    if clients or transformations:
+        view["clients"], view["transformations"] = clients or [], transformations or []
     if settings is not None:
         view["google_tag_settings"] = settings
         dests = [t for t in tags if t.get("destination")]
@@ -1696,6 +1858,7 @@ def main():
             view = json.loads(mask_text(json.dumps(view, ensure_ascii=False), secrets))
             tags, meta, notes = view["tags"], view["meta"], view["notes"]
             server_side, checks = view["server_side"], view["checks"]
+            clients, transformations = view.get("clients"), view.get("transformations")
             settings = view.get("google_tag_settings", settings)
             raw = json.loads(mask_text(json.dumps(raw, ensure_ascii=False), secrets))
     print("Platform : %s | Source : %s" % (plat, src))
@@ -1710,6 +1873,10 @@ def main():
         print("Matomo   : %s -> %s idSite %s | %s | modules on: %s | used by %s" % (
             c.get("name") or "(unnamed)", c.get("matomoUrl"), c.get("idSite"), c.get("consent_summary"),
             ", ".join(c.get("modules_on") or []) or "none", ", ".join(c.get("used_by") or []) or "nothing"))
+    for c in clients or []:
+        print("Client   : %s#%s (%s, %s): %s" % (c["name"], c["id"], c["type"], c["kind"], c["summary"]))
+    for x in transformations or []:
+        print("Transfo. : %s#%s (%s): %s" % (x["name"], x["id"], x["type"], x["summary"]))
     print("Checks   : %s" % ("not available for %s yet" % plat if checks is None else
                                "%d to look at" % len(checks) if checks else "nothing found"))
     for c in checks or []:

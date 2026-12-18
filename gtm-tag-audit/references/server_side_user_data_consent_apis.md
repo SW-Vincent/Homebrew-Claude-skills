@@ -15,7 +15,10 @@ IDs concerned, one `Endpoint` line per server endpoint, and writes in the view (
   sentences saying what was found;
 - per GTM tag, `event_parameters`: the rows of its settings tables (parameter name → what it reads);
 - at the root, `server_side`: one entry per endpoint, with the tags that declare it and the list of
-  hits routed to it (event name, parameters, user-provided data, ecommerce).
+  hits routed to it (event name, parameters, user-provided data, ecommerce);
+- for a GTM server container export, `clients` and `transformations` at the root and, per tag,
+  `transformations`: a parameter the web container sends may never reach a server tag, because a
+  transformation removes it (`references/gtm.md` section 3).
 
 Signals are searched **in each tag's own text and in the variables it references**, never in the
 tool's runtime library (which contains every keyword, `server_container_url` included). They are
