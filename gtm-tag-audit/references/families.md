@@ -185,6 +185,14 @@ the site, check whether the targeted form is in an iframe. A listener tag passes
 consent condition on to every conversion that relies on its event: read them as part of each of
 those tags.
 
+### Matomo Tag Manager blockers that last or come too late
+In MTM a met blocker keeps the tag blocked until the page is reloaded, and cannot undo a tag that
+already fired (`matomo_tag_manager.md` section 8). Two common forms, both `ANOMALY`: a blocker on a
+frequent event (a click on a `no-track` class) that silences an event tag for the rest of the
+page, and a blocker on a click or a later event attached to a tag fired on the page view, which
+never stops it. The usual intent is a per-event exclusion: recommend a condition on the firing
+trigger instead.
+
 ### Conditions that look impossible
 A condition on a variable that reads the page (JavaScript, DOM element, cookie) depends on the site:
 its result is never proven by the container, even when the code looks as if it can never match; a

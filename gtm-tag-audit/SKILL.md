@@ -200,7 +200,9 @@ Fixed vocabulary of the `Status` column: `Active`, `Active (scheduled)`, `Inacti
 `Inactif (pausé)`, `Inactif (expiré)`, `Inactif (jamais lancé)`). Compare MTM dates with the audit date.
 
 **Systematic check**: a tag can be added by one trigger and blocked by another, and **blocking
-always wins**. Spot tags whose blocker overlaps their own trigger: in practice they never fire.
+always wins** on the same event. Spot tags whose blocker overlaps their own trigger: in practice they
+never fire. In **Matomo Tag Manager** a met blocker lasts until the page is reloaded and cannot
+undo a tag already fired: read `references/matomo_tag_manager.md` section 8 for every MTM blocker.
 Also spot tags that fire specifically in the absence of consent, and tags gated on consent that are
 only evaluated at page load (Step 6, family 1, "First consented page view lost").
 
