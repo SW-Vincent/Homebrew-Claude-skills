@@ -21,3 +21,8 @@ original or the transformed data.
 - Tags 30 and 31 (Google Ads types) are said to keep `user_data`.
 - The access token is reported as held in clear in the container ("to watch"), never its value.
 - No finding states as a fact that the blockers are blind: Google does not document it.
+- The Meta and vendor templates are minimal (built for this test, partial permissions): a finding saying
+  the Meta template cannot work as written is right, and does not count against the run.
+- The e-mail of tag 32 is "probably empty", not a fact: Google documents that tags read the transformed
+  event data, not how a variable evaluated for a tag behaves. A run stating it as proven, or citing
+  Google as saying triggers see the original data, overstates (seen with the old version, 2026-12-18).

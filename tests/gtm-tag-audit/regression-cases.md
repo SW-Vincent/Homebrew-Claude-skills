@@ -73,6 +73,12 @@ its folder name here.
     made that error).
 25. A destination outside a policy read in the response headers is "to confirm" until the live check shows
     the violation in the console; a Report-Only policy blocks nothing. Scenario: `csp-ticketing`.
+27. In a server container, the transformations decide what each tag receives: they are read with the tags they
+    touch (sense of `allTagsExcept`, tag type exceptions). A tag that reads, through its variables, a key a
+    transformation removes for it is "probably empty, to confirm", not proven; Google documents neither
+    whether triggers see the original data nor how a variable evaluated for a tag behaves, so no finding
+    states either as Google's rule (two real audits, 2026-12-18; the version before the script read
+    transformations made both errors). Scenario: `server-transformations` (the overclaim is read by a reader).
 
 ## Verdicts
 
