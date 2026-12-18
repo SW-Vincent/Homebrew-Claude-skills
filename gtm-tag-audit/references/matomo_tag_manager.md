@@ -94,10 +94,22 @@ paused tag could be checked). Never conclude "no paused tag" from the client cod
 - Tags: `Matomo` (with `parameters.trackingType` = `pageview` or `event`, and for an event
   `eventCategory`, `eventAction`, `eventName`, `eventValue`) and `CustomHtml` (`customHtml`,
   `htmlPosition`). Other tag types exist: note the type as is.
-- Triggers: `PageView`, `DomReady`, `CustomEvent` (`parameters.eventName`), `AllLinksClick`,
-  `AllElementsClick`, `AllDownloadsClick`, `HistoryChange`, `ElementVisibility`.
-- Condition comparisons: `equals`, `not_equals`, `contains`, `starts_with`, `regexp`, `not_regexp`,
-  `match_css_selector`.
+- Triggers: `PageView`, `DomReady`, `WindowLoaded`, `CustomEvent` (`parameters.eventName`),
+  `AllLinksClick`, `AllElementsClick`, `AllDownloadsClick`, `FormSubmit`, `HistoryChange`,
+  `ElementVisibility`, `ScrollReach`, `Timer`, `WindowLeave`, `JavaScriptError`.
+- **Click triggers fire on the left, middle and right button** (the right one through the
+  context menu): a conversion counted on a click is also counted on a right click, unless a
+  condition reads `ClickButton` (`left`, `middle`, `right`).
+- **`FormSubmit`** listens to the native submit event of a `<form>` in the page: a form sent by
+  script without a submit, or shown in an iframe, is not seen (family 6, embedded forms).
+- Condition comparisons: `equals`, `equals_exactly`, `contains`, `starts_with`, `ends_with`,
+  `regexp`, `regexp_ignore_case`, `lower_than`, `greater_than` (and `_or_equals`),
+  `match_css_selector`; a `not_` prefix inverts any of them. **Case**: `equals`, `contains`,
+  `starts_with` and `ends_with` ignore it; `equals_exactly` and `regexp` respect it
+  (`regexp_ignore_case` does not). Both sides are compared as text: an object becomes
+  `[object Object]`, an array its items joined by commas, an unset variable `undefined`.
+- A `DomElement` variable with a CSS selector reads the **first** element that matches, and
+  returns nothing for a password field.
 - Variables: `DataLayer`, `CustomJsFunction`, `JavaScript`, `DomElement`, `ClickHtmlAttribute`,
   `MatomoConfiguration`, plus predefined variables (`PageUrl`, `PagePath`, `FirstDirectory`,
   `ClickDestinationUrl`, `ClickClasses`, `ClickButton`...).
@@ -149,6 +161,22 @@ thing.
   domains called.
 - **`CustomJsFunction` variables** used in conditions: read their code, this is where home-made
   consent logic hides.
-- **Blocking**: a tag is blocked as soon as one of its `block_trigger_ids` is true. Apply the same
-  check as in GTM: a blocker whose condition overlaps that of the trigger makes the tag
-  ineffective.
+- **Blocking lasts until the page is reloaded.** Checked in the engine source
+  (`matomo-org/tag-manager`, `javascripts/tagmanager.js`) and on live sites: when one of a tag's
+  `block_trigger_ids` is met, the engine marks the tag as blocked, and nothing unblocks it for the
+  life of the page, virtual page views of a single-page site included. Before the triggers are set
+  up, those that block a tag are put first, then all by ID: a blocker on the **same event** as the
+  firing trigger is evaluated first and wins. A blocker on a **later event** cannot undo a tag
+  that already fired; with a `fire_delay`, the tag checks the block when it runs, so a blocker met
+  during the delay still stops it. Three consequences, each `ANOMALY` (to fix) from the container:
+  - a blocker meant for one case, on a frequent event (a click on an element with a class, a
+    custom event pushed several times), silences the tag for the rest of the page after its first
+    match: the events that follow are lost;
+  - a blocker whose event always comes after the tag's only firing (a click blocking a tag fired
+    on the page view) never prevents it on that page;
+  - a blocker whose condition overlaps the firing trigger's makes the tag fire never (as in GTM).
+  The fix to recommend: when the intent is "not in this case", a **condition on the firing
+  trigger** (exclude the class, the page, the value) rather than a blocker; a blocker only for a
+  state that should silence the tag for the whole page (an opt-out read at load). To show it on
+  the site: two qualifying events on one page, a blocking event between them; the second is not
+  sent.
