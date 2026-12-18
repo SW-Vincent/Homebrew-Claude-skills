@@ -133,7 +133,21 @@ The steps, for both browsers:
    elsewhere, often by another tool (a marketing automation script loading its ad pixels, a chat
    or CMS plugin): report it as a scattered tag pushed by another solution, with the consent it
    really follows.
-5. **Warn before simulating**: a simulated event is a real production hit. The server may turn it
+5. **Never let a test hit reach the client's server without the user's agreement.** On a
+   server-side setup, a page view or a simulated event sent to the endpoint becomes real hits:
+   the server relays them to the vendors (Google Ads, Meta, LinkedIn conversions...), with the
+   test e-mail or test click IDs. Intercept every request to the endpoint except the scripts it
+   serves: the endpoint often sits behind masked paths (a random path on the client's domain, a
+   service-worker iframe `/_/service_worker/.../sw_iframe.html`), so a rule on the usual paths
+   (`/g/collect`) misses them; intercept by host and resource type, not by path. A service worker
+   sends requests that no page-level interception sees: block service workers during the test.
+   With Playwright, `--server-host <endpoint host>` does all of this and lists every request it
+   intercepted. To see what the server does with a hit (what it relays, the pixels it returns),
+   ask the user first, note the time, then rerun with `--allow-server-hits`: the summary lists
+   the calls the server asked the browser to make (the `send_pixel` and `fetch` lines of its
+   answer, kept as `server_commands` in the JSON); what it sends server to server stays
+   invisible. List those runs as test hits "to exclude".
+6. **Warn before simulating**: a simulated event is a real production hit. The server may turn it
    into a vendor conversion (Google Ads, Meta lead...) and it lands in the analytics data. Ask
    first, simulate each event once, and give the user the time of each test so they can exclude it.
    When asking, offer, case by case, to test without the tools receiving the hits: before the
@@ -219,6 +233,9 @@ written `live_playwright.py` below.
      `activelySyncGtmDataLayer` off reads `dataLayer` only at load: push to `_mtm` as well, or say
      the MTM tags were not tested by the simulation.
    - the user's server-side preview: `--header-host <endpoint host> --header "X-Gtm-Server-Preview: <value the user copies from the preview>"`
+   - any run on a server-side setup: `--server-host <endpoint host>` (comma-separated if several),
+     so that no test hit reaches the client's server (step 5 of the method). An `ALERT` line in the
+     summary means a request to the endpoint escaped the interception: tell the user, with its time.
    The CMP buttons are found automatically for Didomi (tested), OneTrust, Cookiebot, Axeptio and
    tarteaucitron (usual IDs, not verified); otherwise pass `--accept-selector` / `--refuse-selector`.
    A choice that was not applied, or a failed script step, makes the summary open with

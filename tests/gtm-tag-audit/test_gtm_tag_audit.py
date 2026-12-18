@@ -66,6 +66,38 @@ class Extraction(unittest.TestCase):
         blocked = lambda v: {t["id"] for t in v["tags"] if t["blocking"]}
         self.assertEqual(blocked(client), blocked(export))
 
+    def test_secrets_masked_in_view_and_raw_unless_kept(self):
+        d = json.loads(read(example("gtm_interface_export_example.json")))
+        cv = d.get("containerVersion", d)
+        token, key, phrase = "EAAB" + "x7Kq2" * 8, "sk_test_" + "9fQ" * 6, "a sentence with a token word"
+        cv["variable"].append({"variableId": "990", "name": "Const - Meta API Token", "type": "c",
+                               "parameter": [{"type": "TEMPLATE", "key": "value", "value": token}]})
+        cv["variable"].append({"variableId": "991", "name": "Const - Page language", "type": "c",
+                               "parameter": [{"type": "TEMPLATE", "key": "value", "value": "fr-FR-long-enough"}]})
+        cv["tag"][0].setdefault("parameter", []).extend([
+            {"type": "TEMPLATE", "key": "apiKey", "value": key},
+            {"type": "TEMPLATE", "key": "tokenLabel", "value": phrase}])
+        with tempfile.TemporaryDirectory() as tmp:
+            src = write(tmp, "export.json", json.dumps(d))
+            out, raw = os.path.join(tmp, "v.json"), os.path.join(tmp, "r.json")
+            proc = subprocess.run([sys.executable, os.path.join(SCRIPTS, "extract_container.py"), src,
+                                   "--out", out, "--raw", raw], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            for path in (out, raw):
+                text = read(path)
+                self.assertNotIn(token, text, path)
+                self.assertNotIn(key, text, path)
+                self.assertIn("[secret masked: %d chars]" % len(token), text, path)
+                self.assertIn("fr-FR-long-enough", text, path)   # not secret by its name
+                self.assertIn(phrase, text, path)                # a sentence is not a secret
+            self.assertIn("2 secret value(s)", proc.stdout)
+            self.assertIn("Const - Meta API Token", proc.stdout)
+            self.assertNotIn(token, proc.stdout)
+            kept = subprocess.run([sys.executable, os.path.join(SCRIPTS, "extract_container.py"), src,
+                                   "--out", out, "--keep-secrets"], capture_output=True, text=True)
+            self.assertIn(token, read(out))
+            self.assertIn("kept in clear", kept.stdout)
+
     def test_export_view_says_what_variables_read(self):
         _, export = extract(example("gtm_interface_export_example.json"))
         cookie = [v for v in export["variables"] if v["name"] == "Cookie CMP"][0]
@@ -859,6 +891,37 @@ class TestReadShopify(unittest.TestCase):
         self.assertEqual([t["name"] for t in self.r.read_page(html)["consent_tools"]], ["Didomi"])
         headless = self.r.read_page('<html><script src="https://cdn.shopify.com/x.js"></script></html>')
         self.assertTrue(headless["notes"] and not headless["pixels"])
+
+
+class TestLiveServerHits(unittest.TestCase):
+    """Test hits must not reach the client's server-side endpoint unless the user agreed (live_playwright.py)."""
+
+    def setUp(self):
+        import live_playwright
+        self.lp = live_playwright
+
+    def test_only_scripts_of_the_endpoint_pass_when_hits_are_intercepted(self):
+        for t in ("script", "stylesheet", "font"):
+            self.assertTrue(self.lp.server_request_kept(t), t)
+        for t in ("fetch", "xhr", "ping", "image", "document", "eventsource", "other"):
+            self.assertFalse(self.lp.server_request_kept(t), t)  # a hit, the service-worker iframe included
+
+    def test_endpoint_host_and_subdomains_only(self):
+        hosts = ["sst.example-shop.com"]
+        self.assertTrue(self.lp.host_matches("sst.example-shop.com", hosts))
+        self.assertTrue(self.lp.host_matches("eu.sst.example-shop.com", hosts))
+        self.assertFalse(self.lp.host_matches("www.example-shop.com", hosts))
+        self.assertFalse(self.lp.host_matches("sst.example-shop.com.evil.test", hosts))
+
+    def test_server_answer_lists_the_calls_it_asks_the_browser_to_make(self):
+        body = ('event: message\ndata: {"send_pixel":["https://googleads.g.doubleclick.net/pagead/viewthroughconversion/1/?a=1",'
+                '"https://www.google.com/pagead/1p-user-list/1/?b=2"]}\n\n'
+                'event: message\ndata: {"fetch":{"url":"https://www.facebook.com/tr?id=1"}}\n\n'
+                'event: message\ndata: {"response":{"status_code":200}}\n\nnot a data line\ndata: [1,2]\n')
+        got = self.lp.parse_server_commands(body)
+        self.assertEqual([c["command"] for c in got], ["send_pixel", "send_pixel", "fetch"])
+        self.assertEqual(got[2]["url"], "https://www.facebook.com/tr?id=1")
+        self.assertEqual(self.lp.parse_server_commands(""), [])
 
 
 class TestScriptFixes(unittest.TestCase):

@@ -107,6 +107,13 @@ the native consent setting and the tags sequenced before or after it, and the `v
 each `{{Variable}}` reads; for client code by index `mN`, with the full code of JavaScript variables). If the script stops with "could not be
 read", the file is truncated: ask for it again, do not work around it.
 
+**Secrets are masked.** Server containers often hold access tokens of conversion APIs (Meta, LinkedIn,
+TikTok...) in clear, in constant variables or template fields. The view and `--raw` mask them by
+default (`[secret masked: N chars]`) and a `Note` names where they were: report that the container
+holds a secret in clear (verdict "to watch": anyone with read access to the container can use it),
+never its value, and keep no copy of the unmasked export. `--keep-secrets` shows them, only when the
+user asks for it.
+
 The summary also has three lines, `Server`, `User data` and `Consent`, listing the tags where the
 script found a sign of server-side tagging, of user-provided data (enhanced conversions, advanced
 matching) or of a vendor consent API. The detail is in each tag's `signals` and in the `server_side`
