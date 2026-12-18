@@ -961,25 +961,47 @@ def gtm_export(d, include_infra):
 
 
 # -------------------------------------------------------------------------- MTM
+MTM_CONSENT_KEYS = ("requireConsent", "requireCookieConsent", "requireConsentForRestrictedData", "setConsentGiven",
+                    "rememberConsentGiven", "rememberConsentGivenForHours", "forgetConsentGiven", "disableCookies",
+                    "enableDoNotTrack", "setDoNotTrack")
+MTM_MODULE_KEYS = ("bundleTracker", "enableFormAnalytics", "enableMediaAnalytics", "enableLinkTracking",
+                   "enableFileTracking", "enableHeartBeatTimer", "enableJSErrorTracking", "enableCrossDomainLinking",
+                   "trackAllContentImpressions", "trackVisibleContentImpressions", "alwaysUseSendBeacon", "trackBots")
+MTM_LOAD_TRIGGERS = ("PageView", "DomReady", "WindowLoaded")
+MTM_CONSENT_CALL_RE = re.compile(r"""['"](setConsentGiven|rememberConsentGiven|forgetConsentGiven|requireConsent|"""
+                                 r"""setCookieConsentGiven|rememberCookieConsentGiven|forgetCookieConsentGiven|"""
+                                 r"""requireCookieConsent|forgetConsentGiven)['"]""")
+MTM_PLAIN_OPS = {"equals", "equals_exactly", "contains", "starts_with", "ends_with"}
+
+
 def _mtm_var_desc(v):
+    """A variable as it is read: its interface name when the source keeps it, then what it reads."""
     if isinstance(v, dict) and "type" in v:
         t, p = v["type"], v.get("parameters") or {}
+        if not isinstance(p, dict):
+            p = {}
         if t == "DataLayer":
-            return "dataLayer:%s" % p.get("dataLayerName")
-        if t == "MatomoConfiguration":
-            return "MatomoConfig(url=%s, idSite=%s, requireConsent=%s, requireCookieConsent=%s)" % (
+            base = "dataLayer:%s" % p.get("dataLayerName")
+        elif t == "MatomoConfiguration":
+            base = "MatomoConfig(url=%s, idSite=%s, requireConsent=%s, requireCookieConsent=%s)" % (
                 p.get("matomoUrl"), p.get("idSite"), p.get("requireConsent"), p.get("requireCookieConsent"))
-        if t == "CustomJsFunction":
-            return "JS:" + short(p.get("jsFunction", ""), 70)
-        if t == "JavaScript":
-            return "JS:%s" % p.get("variableName")
-        if t == "Constant":
-            return "constant:%s" % p.get("constantValue")
-        if t == "Cookie":
-            return "cookie:%s" % p.get("cookieName")
-        if t == "DomElement":
-            return "DOM:%s" % (p.get("cssSelector") or p.get("elementId"))
-        return t
+        elif t == "CustomJsFunction":
+            base = "JS:" + short(p.get("jsFunction", ""), 70)
+        elif t == "JavaScript":
+            base = "JS:%s" % p.get("variableName")
+        elif t == "Constant":
+            base = "constant:%s" % p.get("constantValue")
+        elif t == "Cookie":
+            base = "cookie:%s" % p.get("cookieName")
+        elif t == "DomElement":
+            base = "DOM:%s%s" % (p.get("cssSelector") or p.get("elementId"),
+                                 "@" + p["attributeName"] if p.get("attributeName") else "")
+        elif t == "UrlParameter":
+            base = "url.param:%s" % p.get("parameterName")
+        else:
+            base = t
+        name = v.get("name")
+        return "%s [%s]" % (name, base) if name and name != t else base
     return str(v)
 
 
@@ -1010,6 +1032,9 @@ def _mtm_tag_row(t, name, trig_view):
         html = p.get("customHtml", "")
         row["params"] = {"htmlPosition": p.get("htmlPosition"), "html": html}  # kept whole
         row["hosts"] = hosts_in(str(html))
+        calls = sorted(set(MTM_CONSENT_CALL_RE.findall(str(html))))
+        if calls:
+            add_signal(row, "consent_api", "drives Matomo consent: " + ", ".join(calls))
     else:
         row["params"] = {k: short(v, 200) for k, v in p.items()}
     merge_signals(row, scan_signals(leaves(t.get("parameters")) if typ != "Matomo" else
@@ -1023,6 +1048,166 @@ def _mtm_status(row, native_status):
     row["status"] = "active" if native_status in (None, "active") else "paused"
     if row.get("start_date") or row.get("end_date"):
         row["schedule"] = "%s -> %s" % (row.get("start_date"), row.get("end_date"))
+
+
+def _mtm_var_key(v):
+    """Identity of a variable whatever its name: type and settings (the client code's own variable list
+    replaces each name by the type; the copies inside tags and triggers keep it)."""
+    return json.dumps([v.get("type"), v.get("parameters"), v.get("lookUpTable", v.get("lookup_table")),
+                       v.get("defaultValue", v.get("default_value"))], sort_keys=True, default=str)
+
+
+def _mtm_inline_vars(d):
+    """Variable objects copied into tags and triggers: {key: {"names": set, "users": set, "obj": first copy}}."""
+    found = {}
+
+    def walk(o, user):
+        if isinstance(o, dict):
+            if "type" in o and ("Variable" in o or "lookUpTable" in o):
+                e = found.setdefault(_mtm_var_key(o), {"names": set(), "users": set(), "obj": o})
+                if o.get("name") and o.get("name") != o.get("type"):
+                    e["names"].add(o["name"])
+                e["users"].add(user)
+            for x in o.values():
+                walk(x, user)
+        elif isinstance(o, list):
+            for x in o:
+                walk(x, user)
+    for t in d.get("tags", []):
+        walk(t.get("parameters"), "tag %s" % t.get("id"))
+    for t in d.get("triggers", []):
+        walk(t.get("conditions"), "trigger %s" % t.get("id"))
+        walk(t.get("parameters"), "trigger %s" % t.get("id"))
+    return found
+
+
+def _mtm_var_row(v, name, users):
+    p = v.get("parameters") or {}
+    params = {}
+    if isinstance(p, dict):
+        for k, x in p.items():
+            if v.get("type") == "MatomoConfiguration":
+                continue  # summarised in meta.matomo_configs
+            params[k] = x if k == "jsFunction" else short(x, 300)  # the code of a JS variable is kept whole
+    return {"name": name, "type": v.get("type"), "params": params,
+            "lookup_table": v.get("lookUpTable", v.get("lookup_table")) or [],
+            "default_value": v.get("defaultValue", v.get("default_value")), "used_by": sorted(users)}
+
+
+def _mtm_config_summary(name, p, used_by, consent_tags):
+    on = [k for k in MTM_MODULE_KEYS if _truthy(p.get(k))]
+    consent = {k: p.get(k) for k in MTM_CONSENT_KEYS if k in p and p.get(k) not in ("", None)}
+    required = [k for k in ("requireConsent", "requireCookieConsent", "requireConsentForRestrictedData")
+                if _truthy(p.get(k))]
+    if required:
+        verdict = "consent required by the configuration (%s)" % ", ".join(required)
+    elif consent_tags:
+        verdict = "no consent required by the configuration; tag(s) %s call Matomo consent methods" % ", ".join(consent_tags)
+    else:
+        verdict = "no consent mechanism in the container* (the CMP may still hold the container: to confirm)"
+    return {"name": name, "matomoUrl": p.get("matomoUrl"), "idSite": p.get("idSite"), "consent": consent,
+            "consent_summary": verdict, "modules_on": on, "cookieDomain": p.get("cookieDomain") or None,
+            "custom_dimensions": len(p.get("customDimensions") or []), "used_by": sorted(used_by),
+            # older key names kept for compatibility
+            "requireConsent": p.get("requireConsent"), "requireCookieConsent": p.get("requireCookieConsent"),
+            "setConsentGiven": p.get("setConsentGiven")}
+
+
+def _mtm_checks(tags, triggers, variables, consent_note_tags=None):
+    """Mechanical checks on a normalised MTM container.
+    tags: [{id, type, status, fire, block, delay, sig}], triggers: {id: {type, conds: [(key, desc, comparison, expected)]}},
+    variables: [{desc, type, used_by}]."""
+    out = []
+    used_trig = {}
+    for t in tags:
+        for k in ("fire", "block"):
+            for tid in t[k]:
+                used_trig.setdefault(tid, []).append(t["id"])
+    for tid, tr in triggers.items():
+        conds = tr["conds"]
+        for key, desc, comp, exp in conds:
+            base = str(comp or "")
+            neg = base.startswith("not_")
+            base = base[4:] if neg else base
+            if base in MTM_PLAIN_OPS and isinstance(exp, str) and REGEX_LIKE_RE.search(exp):
+                out.append("regex pattern under a plain-text comparison, never matches as intended: trigger %s (%s): "
+                           "%s %s %s%s" % (tid, tr["type"], desc, comp, exp,
+                                           "; used by tags " + ", ".join(used_trig[tid]) if tid in used_trig else ""))
+            in_path = re.match(r"PagePath\b", str(desc)) and isinstance(exp, str) and (
+                (base in MTM_PLAIN_OPS and re.search(r"[?=&]", exp)) or
+                (base in ("regexp", "regexp_ignore_case") and re.search(r"\\\?|\\=|[\w\]]=\w", exp)))
+            if in_path:
+                out.append("query string searched in the page path, which never holds it (use PageUrl): trigger %s: "
+                           "%s %s %s" % (tid, desc, comp, exp))
+        eq = {}
+        for key, desc, comp, exp in conds:
+            if comp in ("equals", "equals_exactly"):
+                eq.setdefault(key, set()).add(str(exp).lower() if comp == "equals" else str(exp))
+        for key, vals in eq.items():
+            if len(vals) > 1:
+                out.append("contradictory conditions, the trigger can never be met: trigger %s: %s equals %s at once"
+                           % (tid, [d for k, d, c, e in conds if k == key][0], " and ".join(sorted(vals))))
+        for key, desc, comp, exp in conds:
+            if comp in ("not_equals", "not_equals_exactly") and key in eq and \
+                    (str(exp).lower() if comp == "not_equals" else str(exp)) in eq[key]:
+                out.append("contradictory conditions, the trigger can never be met: trigger %s: %s equals and does "
+                           "not equal %s" % (tid, desc, exp))
+    active = [t for t in tags if t["status"] == "active"]
+    for t in active:
+        both = sorted(set(t["fire"]) & set(t["block"]))
+        if both:
+            out.append("tag %s is blocked by its own firing trigger %s: it never fires" % (t["id"], ", ".join(map(str, both))))
+        fire_types = [triggers.get(i, {}).get("type") for i in t["fire"]]
+        blockers = [(i, triggers.get(i, {}).get("type")) for i in t["block"] if i not in t["fire"]]
+        late = [(i, ty) for i, ty in blockers if ty not in MTM_LOAD_TRIGGERS]
+        if not late or not fire_types:
+            continue
+        blk = ", ".join("%s (%s)" % b for b in late)
+        if all(ty in MTM_LOAD_TRIGGERS for ty in fire_types):
+            out.append("tag %s fires only at page load (%s) and is blocked by trigger(s) %s, which can only come "
+                       "after: a blocker never undoes a tag already fired, so it never stops it on that page%s "
+                       "(references/matomo_tag_manager.md section 8)"
+                       % (t["id"], ", ".join(fire_types), blk,
+                          " unless the fire delay (%s ms) outlasts it" % t["delay"] if t.get("delay") else ""))
+        else:
+            out.append("tag %s fires on repeatable events (%s) and is blocked by trigger(s) %s: after the blocker's "
+                       "first match the tag stays blocked until the page is reloaded. A defect when the blocker excludes "
+                       "one case (a link, an element, a value: the events that follow are lost; a condition on the "
+                       "firing trigger is the fix), intended when it marks a state for the whole page (a consent "
+                       "refusal) (references/matomo_tag_manager.md section 8)"
+                       % (t["id"], ", ".join(x for x in fire_types if x not in MTM_LOAD_TRIGGERS), blk))
+    seen = {}
+    for t in active:
+        k = (t["type"], t["sig"], tuple(sorted(t["fire"])))
+        seen.setdefault(k, []).append(t["id"])
+    for ids in seen.values():
+        if len(ids) > 1:
+            out.append("identical tags (same type, settings and firing triggers): %s, each event sent %d times"
+                       % (", ".join(ids), len(ids)))
+    pv = {}
+    for t in active:
+        if t["type"] == "Matomo" and t.get("tracking") == "pageview":
+            for tid in t["fire"]:
+                pv.setdefault((tid, t.get("dest")), []).append(t["id"])
+    for (tid, dest), ids in pv.items():
+        if len(ids) > 1 and len(set(ids)) > 1:
+            out.append("several Matomo page view tags on trigger %s to the same site (%s): tags %s, page views counted "
+                       "more than once" % (tid, dest, ", ".join(sorted(set(ids)))))
+    unused_t = [str(i) for i in triggers if i not in used_trig]
+    if unused_t:
+        out.append("triggers used by no tag: %s" % ", ".join(unused_t))
+    unused_v = [v["desc"] for v in variables if not v["used_by"] and v["type"] not in ("MatomoConfiguration",)]
+    if unused_v:
+        out.append("variables used by no tag or trigger: %s" % "; ".join(short(x, 90) for x in unused_v))
+    return out
+
+
+def _mtm_dest(p):
+    cfg = (p or {}).get("matomoConfig")
+    if isinstance(cfg, dict):
+        cp = cfg.get("parameters") or {}
+        return "%s idSite %s" % (cp.get("matomoUrl"), cp.get("idSite"))
+    return str(cfg)
 
 
 def mtm_client(text, include_infra):
@@ -1044,16 +1229,54 @@ def mtm_client(text, include_infra):
         row["name_md5"] = t.get("name")
         _mtm_status(row, "active")
         tags.append(row)
+    inline = _mtm_inline_vars(d)
+    custom = ("DataLayer", "CustomJsFunction", "JavaScript", "Constant", "Cookie", "DomElement", "UrlParameter",
+              "MatomoConfiguration", "ReferrerUrl", "Url", "ClickHtmlAttribute")
+    variables, unnamed = [], 0
+    for v in d.get("variables", []):
+        e = inline.get(_mtm_var_key(v), {"names": set(), "users": set()})
+        name = " / ".join(sorted(e["names"])) or None
+        if name is None and v.get("type") not in custom:
+            name = v.get("type")  # a predefined variable is named by its type
+        elif name is None and not e["users"]:
+            unnamed += 1
+        variables.append(_mtm_var_row(v, name, e["users"]))
+    consent_tags = [r["id"] for r in tags if (r.get("signals") or {}).get("consent_api")]
+    configs = []
+    for v in d.get("variables", []):
+        if v.get("type") == "MatomoConfiguration":
+            e = inline.get(_mtm_var_key(v), {"names": set(), "users": set()})
+            configs.append(_mtm_config_summary(" / ".join(sorted(e["names"])) or None, v.get("parameters") or {},
+                                               e["users"], consent_tags))
+    ntags = [{"id": r["id"], "type": r["type"], "status": "active", "fire": t.get("fireTriggerIds", []),
+              "block": t.get("blockTriggerIds", []), "delay": t.get("fireDelay"),
+              "sig": json.dumps(t.get("parameters"), sort_keys=True), "tracking": (t.get("parameters") or {}).get("trackingType"),
+              "dest": _mtm_dest(t.get("parameters"))} for r, t in zip(tags, d.get("tags", []))]
+    ntrig = {tid: {"type": t.get("type"),
+                   "conds": [(_mtm_var_key(c["actual"]) if isinstance(c.get("actual"), dict) else str(c.get("actual")),
+                              _mtm_var_desc(c.get("actual")), c.get("comparison"), c.get("expected"))
+                             for c in t.get("conditions", [])]} for tid, t in trig.items()}
+    nvars = [{"desc": _mtm_var_desc(v), "type": v.get("type"),
+              "used_by": inline.get(_mtm_var_key(v), {"users": set()})["users"]} for v in d.get("variables", [])]
+    checks = _mtm_checks(ntags, ntrig, nvars)
     tviews = [trig_view(k) for k in trig]
     m = re.search(r"var ignoreGtmDataLayer = (\w+); var activelySyncGtmDataLayer = (\w+)", text[:2000])
     meta = {"container_id": d.get("id"), "idsite": d.get("idsite"), "version_name": d.get("versionName"),
             "revision": d.get("revision"), "environment": d.get("environment"), "tags_total": len(tags),
             "triggers": len(trig), "variables": len(d.get("variables", [])),
-            "ignoreGtmDataLayer": m.group(1) if m else None}
-    notes = ["Client code: tag names are replaced by their MD5 hash (name_md5); triggers and variables carry the name of "
-             "their type. Tag and trigger IDs are identical to the interface.",
+            "ignoreGtmDataLayer": m.group(1) if m else None,
+            "activelySyncGtmDataLayer": m.group(2) if m else None,
+            "matomo_configs": configs, "_variables": variables, "_checks": checks}
+    notes = ["Client code: tag names are replaced by their MD5 hash (name_md5); triggers carry the name of their type. "
+             "Variables keep their interface name in the tags and triggers that use them (the container's own variable "
+             "list replaces it by the type): the 'variables' list of the view (--out) gives each variable with that name, "
+             "what it reads (full code of JavaScript variables), its lookup table, default value and users. Tag, trigger "
+             "IDs are identical to the interface.",
              "Only the published environment (%s) is visible: no drafts, no other versions." % d.get("environment"),
              "Paused tags are not in the published client code: confirm with an export."]
+    if unnamed:
+        notes.append("%d variable(s) without their interface name: used by no tag or trigger, so the client code "
+                     "keeps only their type (listed in Checks)." % unnamed)
     return meta, tags, tviews, notes, d
 
 
@@ -1064,7 +1287,8 @@ def mtm_export(d, include_infra):
     def cond_text(c):
         a = c.get("actual")
         v = variables.get(a)
-        return "%s%s %s %s" % (a, " (%s)" % v["type"] if v else "", c.get("comparison"), c.get("expected"))
+        return "%s%s %s %s" % (a, " [%s]" % _mtm_var_desc(dict(v, name=None)) if v else "", c.get("comparison"),
+                               c.get("expected"))
 
     def trig_view(tid):
         t = trig.get(tid, {"name": "?", "type": "?", "parameters": {}, "conditions": []})
@@ -1076,20 +1300,47 @@ def mtm_export(d, include_infra):
         row = _mtm_tag_row(t, t.get("name"), trig_view)
         _mtm_status(row, t.get("status"))
         tags.append(row)
+    users = {}
+    ref_re = re.compile(r"\{\{([^{}]+)\}\}")
+    for t in d.get("tags", []):
+        for n in set(ref_re.findall(json.dumps(t.get("parameters"), ensure_ascii=False))):
+            users.setdefault(n, set()).add("tag %s" % t.get("idtag"))
+    for t in d.get("triggers", []):
+        for c in t.get("conditions", []):
+            users.setdefault(str(c.get("actual")), set()).add("trigger %s" % t.get("idtrigger"))
+        for n in set(ref_re.findall(json.dumps(t.get("parameters"), ensure_ascii=False))):
+            users.setdefault(n, set()).add("trigger %s" % t.get("idtrigger"))
+    for v in d.get("variables", []):  # a variable may reference another one (lookup tables, settings)
+        for n in set(ref_re.findall(json.dumps(v.get("parameters"), ensure_ascii=False))):
+            users.setdefault(n, set()).add("variable %s" % v.get("name"))
+    consent_tags = [r["id"] for r in tags if (r.get("signals") or {}).get("consent_api")]
     cfg = [v for v in d.get("variables", []) if v.get("type") == "MatomoConfiguration"]
+    var_rows = []
+    for v in d.get("variables", []):
+        r = _mtm_var_row(v, v.get("name"), users.get(v.get("name"), set()))
+        r["id"] = v.get("idvariable")
+        var_rows.append(r)
+    ntags = [{"id": str(t.get("idtag")), "type": t.get("type"), "status": r["status"], "fire": t.get("fire_trigger_ids", []),
+              "block": t.get("block_trigger_ids", []), "delay": t.get("fire_delay"),
+              "sig": json.dumps(t.get("parameters"), sort_keys=True), "tracking": (t.get("parameters") or {}).get("trackingType"),
+              "dest": str((t.get("parameters") or {}).get("matomoConfig"))} for r, t in zip(tags, d.get("tags", []))]
+    ntrig = {tid: {"type": t.get("type"),
+                   "conds": [(str(c.get("actual")), (lambda a: "%s [%s]" % (a, variables[a]["type"]) if a in variables
+                                                    else str(a))(c.get("actual")), c.get("comparison"), c.get("expected"))
+                             for c in t.get("conditions", [])]} for tid, t in trig.items()}
+    nvars = [{"desc": "%s [%s]" % (v.get("name"), v.get("type")), "type": v.get("type"),
+              "used_by": users.get(v.get("name"), set())} for v in d.get("variables", [])]
+    checks = _mtm_checks(ntags, ntrig, nvars)
     meta = {"container_id": d.get("idcontainer"), "idsite": d.get("idsite"), "container_name": d.get("name"),
             "revision": d.get("revision"), "version": d.get("version"), "tags_total": len(tags),
             "triggers": len(trig), "variables": len(variables),
-            "matomo_configs": [{"name": c["name"], "matomoUrl": c["parameters"].get("matomoUrl"),
-                                "requireConsent": c["parameters"].get("requireConsent"),
-                                "requireCookieConsent": c["parameters"].get("requireCookieConsent"),
-                                "setConsentGiven": c["parameters"].get("setConsentGiven")} for c in cfg],
-            "_variables": [{"id": v.get("idvariable"), "name": v.get("name"), "type": v.get("type"),
-                            "params": {k: short(x, 300) for k, x in (v.get("parameters") or {}).items()},
-                            "lookup_table": v.get("lookup_table") or [], "default_value": v.get("default_value")}
-                           for v in d.get("variables", [])]}
+            "activelySyncGtmDataLayer": d.get("activelySyncGtmDataLayer"),
+            "matomo_configs": [_mtm_config_summary(c["name"], c.get("parameters") or {},
+                                                   users.get(c["name"], set()), consent_tags) for c in cfg],
+            "_variables": var_rows, "_checks": checks}
     notes = ["Version export: names, status, schedule dates and trigger references are available.",
-             "What each {{Variable}} reads is in the 'variables' list of the view (--out)."]
+             "What each {{Variable}} reads is in the 'variables' list of the view (--out), with the tags and triggers "
+             "that use it."]
     return meta, tags, [trig_view(k) for k in trig], notes, d
 
 
@@ -1455,6 +1706,10 @@ def main():
     for cat, title in (("server_side", "Server   "), ("user_data", "User data"), ("consent_api", "Consent  ")):
         ids = [t["id"] for t in tags if (t.get("signals") or {}).get(cat)]
         print("%s: %s" % (title, ("tags " + ", ".join(ids)) if ids else "no signal in the tags"))
+    for c in meta.get("matomo_configs") or []:  # MTM: consent is read in the Matomo configuration variable
+        print("Matomo   : %s -> %s idSite %s | %s | modules on: %s | used by %s" % (
+            c.get("name") or "(unnamed)", c.get("matomoUrl"), c.get("idSite"), c.get("consent_summary"),
+            ", ".join(c.get("modules_on") or []) or "none", ", ".join(c.get("used_by") or []) or "nothing"))
     print("Checks   : %s" % ("not available for %s yet" % plat if checks is None else
                                "%d to look at" % len(checks) if checks else "nothing found"))
     for c in checks or []:

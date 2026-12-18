@@ -126,11 +126,12 @@ cross-domain, conversions defined in Google Ads): read `references/gtm.md` secti
 holds settings the export does not (those made on the Google Ads side): in a full audit, read both
 when you have both.
 
-A fourth line, `Checks`, lists what the script can prove from the container alone (GTM only for
-now): a regex pattern under a plain-text operator (an event `.*` with the "Use regex matching" box
+A fourth line, `Checks`, lists what the script can prove from the container alone (GTM and MTM):
+a regex pattern under a plain-text operator (an event `.*` with the "Use regex matching" box
 unchecked), which never matches; a conversion defined in Google Ads whose domain and page cannot
-match (client code). Report each one as an anomaly, with the tags it fires or
-blocks.
+match (GTM client code); MTM blockers that last for the page or come too late, identical tags,
+unused triggers and variables (`references/matomo_tag_manager.md` section 8). Report each one with
+the tags it fires or blocks; most are anomalies, the check says when one depends on intent.
 
 The table shortens long conditions (`…(cut, see --out)`) and JavaScript variables. Judge a condition
 on what its variables really read, from the `variables` list of the view (full code of a JS
@@ -232,7 +233,8 @@ tool or through home-made logic re-reading the CMP (more fragile, to flag).
 - **GTM**: Consent Mode signals and tag conditions, detailed in `references/gtm.md` section 7
   (family 2 below).
 - **MTM**: read the `MatomoConfiguration` variable (`requireConsent`, `requireCookieConsent`,
-  `setConsentGiven`, `rememberConsentGiven`) and the tags that drive it. A configuration without a
+  `setConsentGiven`, `rememberConsentGiven`; summarised on the script's `Matomo` line) and the tags
+  that drive it. A configuration without a
   consent requirement does not prove there is no management: the CMP may block the container from
   loading (asterisk). See `references/matomo_tag_manager.md` section 6.
 - **Tag Commander**: per-tag consent is not in the client code. Write "not determinable from the

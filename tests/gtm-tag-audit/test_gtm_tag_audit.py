@@ -893,6 +893,119 @@ class TestReadShopify(unittest.TestCase):
         self.assertTrue(headless["notes"] and not headless["pixels"])
 
 
+def mtm_container(tags, triggers, variables):
+    """A client-code MTM container built from the anonymised example's header."""
+    head = read(example("mtm_client_code_example.js"))
+    head = head[:head.index("Templates['")]
+    obj = {"id": "XyZ98765", "idsite": 1, "versionName": "t", "revision": 1, "environment": "live",
+           "tags": tags, "triggers": triggers, "variables": variables}
+    return head + "window.MatomoTagManager.addContainer(" + json.dumps(obj) + ", Templates);})()\n})();\n"
+
+
+def mtm_var(name, typ, params=None):
+    return {"name": name, "type": typ, "lookUpTable": [], "defaultValue": "", "parameters": params or [],
+            "Variable": typ + "Variable"}
+
+
+def mtm_tag(i, fire, block=(), typ="Matomo", params=None, delay=0):
+    return {"id": i, "type": typ, "name": "x%d" % i, "parameters": params or {"trackingType": "event", "eventCategory": "c%d" % i},
+            "blockTriggerIds": list(block), "fireTriggerIds": list(fire), "fireLimit": "unlimited", "fireDelay": delay,
+            "startDate": None, "endDate": None}
+
+
+def mtm_trig(i, typ, conds=()):
+    return {"id": i, "type": typ, "name": typ, "parameters": [], "conditions": list(conds)}
+
+
+class TestMtmExtraction(unittest.TestCase):
+    """Matomo Tag Manager: variables and their names, configuration summary, mechanical checks (pre-audits of
+    2026-12-17, anonymised; engine behaviour checked in matomo-org/tag-manager)."""
+
+    def run_mtm(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            return extract(write(tmp, "container_XyZ98765.js", text))
+
+    def test_variables_keep_their_name_from_the_inlined_copies(self):
+        js = mtm_var("JS - page type", "CustomJsFunction", {"jsFunction": "function () {\n  return 'a' + 'b';\n}"})
+        unused = mtm_var("CustomJsFunction", "CustomJsFunction", {"jsFunction": "function () { return 1; }"})
+        listed = [dict(js, name="CustomJsFunction"), unused, mtm_var("PagePath", "PagePath")]
+        trig = mtm_trig(1, "PageView", [{"actual": js, "comparison": "equals", "expected": "ab"},
+                                        {"actual": mtm_var("PagePath", "PagePath"), "comparison": "starts_with",
+                                         "expected": "/fr"}])
+        proc, view = self.run_mtm(mtm_container([mtm_tag(10, [1])], [trig], listed))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        by = {v["name"]: v for v in view["variables"]}
+        self.assertIn("JS - page type", by)
+        self.assertEqual(by["JS - page type"]["used_by"], ["trigger 1"])
+        self.assertIn("\n  return", by["JS - page type"]["params"]["jsFunction"])  # code kept whole
+        self.assertIn("PagePath", by)
+        self.assertIn(None, by)                       # the unused one: no inlined copy, no name
+        self.assertIn("JS - page type [JS:", view["triggers"][0]["conditions"][0])
+        self.assertIn("without their interface name", proc.stdout)
+
+    def test_matomo_configuration_line_and_consent_tags(self):
+        cfg = mtm_var("configMtm", "MatomoConfiguration", {"matomoUrl": "https://analytics.example.org/", "idSite": "1",
+                                                          "requireConsent": False, "requireCookieConsent": False,
+                                                          "bundleTracker": True, "enableFormAnalytics": True})
+        tag = mtm_tag(10, [1], params={"matomoConfig": cfg, "trackingType": "pageview"})
+        proc, view = self.run_mtm(mtm_container([tag], [mtm_trig(1, "PageView")], [dict(cfg, name="MatomoConfiguration")]))
+        line = [l for l in proc.stdout.splitlines() if l.startswith("Matomo   :")][0]
+        self.assertIn("configMtm", line)
+        self.assertIn("no consent mechanism in the container*", line)
+        self.assertIn("bundleTracker, enableFormAnalytics", line)
+        html = mtm_tag(11, [1], typ="CustomHtml", params={"customHtml": {"joinedVariable": [
+            "<script>_paq.push(['rememberConsentGiven']);</script>"]}, "htmlPosition": "bodyEnd"})
+        proc, view = self.run_mtm(mtm_container([tag, html], [mtm_trig(1, "PageView")], [dict(cfg, name="MatomoConfiguration")]))
+        self.assertIn("tag(s) 11 call Matomo consent methods", proc.stdout)
+        self.assertRegex(proc.stdout, r"Consent  : tags 11")
+
+    def test_blockers_that_last_or_come_too_late(self):
+        cls = {"actual": mtm_var("ClickClasses", "ClickClasses"), "comparison": "contains", "expected": "no-track"}
+        triggers = [mtm_trig(1, "PageView"), mtm_trig(2, "AllLinksClick"), mtm_trig(3, "AllElementsClick", [cls]),
+                    mtm_trig(4, "AllElementsClick")]
+        tags = [mtm_tag(10, [2], [3]), mtm_tag(11, [1], [4], typ="CustomHtml",
+                                               params={"customHtml": "<script></script>", "htmlPosition": "bodyEnd"}),
+                mtm_tag(12, [1], [1])]
+        proc, view = self.run_mtm(mtm_container(tags, triggers, []))
+        checks = "\n".join(view["checks"])
+        self.assertRegex(checks, r"tag 10 fires on repeatable events \(AllLinksClick\).*stays blocked until the page is reloaded")
+        self.assertIn("intended when it marks a state for the whole page", checks)
+        self.assertRegex(checks, r"tag 11 fires only at page load \(PageView\).*never stops it")
+        self.assertIn("tag 12 is blocked by its own firing trigger 1", checks)
+
+    def test_condition_checks_duplicates_and_unused(self):
+        path = mtm_var("PagePath", "PagePath")
+        triggers = [mtm_trig(1, "PageView", [{"actual": path, "comparison": "contains", "expected": "?utm_source="}]),
+                    mtm_trig(2, "PageView", [{"actual": path, "comparison": "not_regexp", "expected": r"\/es\/\?demo\=open"}]),
+                    mtm_trig(3, "PageView", [{"actual": path, "comparison": "regexp", "expected": r"^/(fr|en)/?$"}]),
+                    mtm_trig(4, "CustomEvent", [{"actual": mtm_var("Event", "DataLayer", {"dataLayerName": "event"}),
+                                                 "comparison": "equals", "expected": "a"},
+                                                {"actual": mtm_var("Event", "DataLayer", {"dataLayerName": "event"}),
+                                                 "comparison": "equals", "expected": "b"}]),
+                    mtm_trig(5, "AllLinksClick", [{"actual": mtm_var("ClickDestinationUrl", "ClickDestinationUrl"),
+                                                   "comparison": "contains", "expected": "shop.*checkout"}]),
+                    mtm_trig(6, "DomReady")]
+        tags = [mtm_tag(10, [1]), mtm_tag(11, [2]), mtm_tag(12, [3]), mtm_tag(13, [4]), mtm_tag(14, [5]),
+                mtm_tag(15, [3]), mtm_tag(16, [3], params={"trackingType": "event", "eventCategory": "c12"})]
+        proc, view = self.run_mtm(mtm_container(tags, triggers, [mtm_var("DataLayer", "DataLayer", {"dataLayerName": "x"})]))
+        checks = view["checks"]
+        path_checks = [c for c in checks if c.startswith("query string searched in the page path")]
+        self.assertEqual(len(path_checks), 2, checks)  # triggers 1 and 2, not the quantifier '?' of trigger 3
+        self.assertTrue(any("trigger 4" in c and "contradictory" in c for c in checks), checks)
+        self.assertTrue(any("regex pattern under a plain-text comparison" in c and "trigger 5" in c for c in checks), checks)
+        self.assertTrue(any(c.startswith("identical tags") and "12, 16" in c for c in checks), checks)
+        self.assertIn("triggers used by no tag: 6", checks)
+        self.assertTrue(any(c.startswith("variables used by no tag or trigger: dataLayer:x") for c in checks), checks)
+
+    def test_export_has_checks_and_variable_users(self):
+        proc, view = extract(example("mtm_interface_export_example.json"))
+        self.assertIsNotNone(view["checks"])
+        js = [v for v in view["variables"] if v["name"] == "JS - CMP cookie"][0]
+        self.assertEqual(js["used_by"], ["trigger 105"])
+        self.assertIn("Matomo   : configMtm", proc.stdout)
+        self.assertIn("consent required by the configuration (requireConsent)", proc.stdout)
+
+
 class TestLiveServerHits(unittest.TestCase):
     """Test hits must not reach the client's server-side endpoint unless the user agreed (live_playwright.py)."""
 
