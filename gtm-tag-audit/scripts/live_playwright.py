@@ -22,6 +22,10 @@ Main options of `run`:
   --expect-vendors a,b              Didomi: the run is INVALID unless these IDs are in didomiVendorsEnabled after the choice
   --block-cmp                       block the usual CMP script hosts (Didomi, OneTrust, Cookiebot, Axeptio, Usercentrics...)
   --header-host HOST --header "Name: value"   add a header to requests to HOST (e.g. server-side preview)
+  --server-host h1,h2               the client's server-side endpoint(s): every request to them except scripts is
+                                    recorded and answered locally (204), so no test hit reaches the client's server
+  --allow-server-hits               let those requests through (only after the user agreed, time noted): the
+                                    server's answers (pixels and calls it asks the browser to make) are then read
   --next URL                        open a second page after the choice
   --screenshot                      save a screenshot (PNG) after each step
   --wait SECONDS                    wait after each step (default 7)
@@ -79,6 +83,42 @@ def didomi_country_init(country):
     })();""" % (country, country)
 
 
+def host_matches(host, hosts):
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def server_request_kept(resource_type):
+    """Requests to the server endpoint that are let through even when hits are intercepted: the scripts it
+    serves (a first-party gtm.js or Google tag loader, whatever its path). Everything else (fetch, xhr, ping
+    or beacon, image, the service-worker iframe and its document) can carry a hit."""
+    return resource_type in ("script", "stylesheet", "font")
+
+
+def parse_server_commands(body):
+    """Reads the answer of a server-side endpoint to a Google tag hit: a stream of
+    'event: message' / 'data: {...}' lines, each asking the browser to call a URL (send_pixel, fetch,
+    fallback_url...). Returns [{"command": ..., "url": ...}]."""
+    out = []
+    for line in (body or "").splitlines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        try:
+            d = json.loads(line[5:].strip())
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        for k, v in d.items():
+            urls = v if isinstance(v, list) else [v]
+            for u in urls:
+                if isinstance(u, dict):
+                    u = u.get("url") or u.get("fallback_url") or json.dumps(u)
+                if isinstance(u, str) and u.startswith(("http://", "https://", "/")):
+                    out.append({"command": k, "url": u})
+    return out
+
+
 def cut(v, n=160):
     v = "" if v is None else str(v)
     return v if len(v) <= n else v[:n] + "…[+%d chars]" % (len(v) - n)
@@ -98,10 +138,20 @@ def run(a):
                  "usercentrics.eu", "trustcommander.net", "sirdata.com", "quantcast.com", "iubenda.com"]
     url = a.url + (("&" if "?" in a.url else "?") + a.land_params if a.land_params else "")
     drop_rx = re.compile(a.drop_urls) if a.drop_urls else None
+    server = [h.strip() for h in (a.server_host or "").split(",") if h.strip()]
+    if server and not a.allow_server_hits:
+        print("Server endpoint(s) %s: hits recorded and answered locally, none reaches the client's server" % ", ".join(server), flush=True)
+    elif server:
+        print("Server endpoint(s) %s: HITS ALLOWED, test hits reach the client's server from now on" % ", ".join(server), flush=True)
+    server_log = []
     with sync_playwright() as p:
         br = p.chromium.launch(channel="chrome", headless=True, args=["--disable-blink-features=AutomationControlled"])
+        routed = bool(drop or drop_rx or server or (a.header_host and a.header))
+        # a service worker sends requests that no route sees (the Google tag's server-side iframe uses one):
+        # block them whenever requests are to be cut or watched
         ctx = br.new_context(locale=a.locale, timezone_id=a.timezone, user_agent=UA,
-                             viewport={"width": 1366, "height": 900}, record_har_path=base + ".har", record_har_content="embed")
+                             viewport={"width": 1366, "height": 900}, record_har_path=base + ".har", record_har_content="embed",
+                             service_workers="block" if routed else "allow")
         if a.force_country:
             ctx.add_init_script(didomi_country_init(a.force_country))
         page = ctx.new_page()
@@ -130,9 +180,15 @@ def run(a):
                 if m.type in ("error", "warning") and not NOISE.search(m.text) else None)
         page.on("pageerror", lambda e: console.append({"phase": phase["p"], "type": "pageerror", "text": str(e)}))
 
-        def router(route):
+        def router(route):  # one router, checked in this order: the server endpoint first
             r = route.request; host = urlsplit(r.url).netloc
-            if drop and any(host == h or host.endswith("." + h) for h in drop):
+            if server and host_matches(host, server) and not server_request_kept(r.resource_type):
+                server_log.append({"t": round(time.time() - T0, 2), "phase": phase["p"], "method": r.method,
+                                   "type": r.resource_type, "url": r.url,
+                                   "action": "passed" if a.allow_server_hits else "intercepted"})
+                if not a.allow_server_hits:
+                    return route.fulfill(status=204, body="")
+            if drop and host_matches(host, drop):
                 return route.abort()
             if drop_rx and drop_rx.search(r.url):
                 return route.abort()
@@ -140,8 +196,8 @@ def run(a):
                 k, v = a.header.split(":", 1)
                 return route.continue_(headers={**r.headers, k.strip(): v.strip()})
             return route.continue_()
-        if drop or drop_rx or (a.header_host and a.header):
-            page.route("**/*", router)
+        if routed:
+            ctx.route("**/*", router)  # the context, not the page: iframes and popups too
 
         snaps, cookies, navs, returns = {}, {}, [], {}
         page.on("framenavigated", lambda fr: navs.append({"t": round(time.time() - T0, 2), "phase": phase["p"], "url": fr.url})
@@ -196,6 +252,7 @@ def run(a):
             har.setdefault((e["request"]["method"], e["request"]["url"]), []).append(e)
     except Exception as e:
         errors.append({"phase": "end", "step": "read HAR", "error": str(e)})
+    har_entries = [e for es in har.values() for e in es]  # the loop below empties `har`
     missing_vendors = []
     if a.expect_vendors:
         last = [v_ for k_, v_ in snaps.items() if k_ != "load" and isinstance(v_, dict)]
@@ -215,6 +272,18 @@ def run(a):
             rec["cookies_sent"] = sorted({c.split("=")[0].strip() for v in sent for c in v.split(";") if c.strip()}) or \
                                   [c["name"] for c in e["request"].get("cookies", [])]
         u = urlsplit(rec["url"]); rec["host"] = u.netloc; rec["params"] = parse_qsl(u.query, keep_blank_values=True)
+    escaped, commands = [], []
+    if server:  # cross-check: a request to the endpoint the router never saw went out on its own
+        seen = {x["url"] for x in server_log}
+        escaped = [{"phase": r["phase"], "type": r["type"], "url": r["url"], "status": r.get("status")} for r in order
+                   if host_matches(r["host"], server) and not server_request_kept(r["type"]) and r["url"] not in seen]
+        for e in har_entries:
+            u_ = e["request"]["url"]
+            if not host_matches(urlsplit(u_).netloc, server):
+                continue
+            cmds = parse_server_commands(((e.get("response") or {}).get("content") or {}).get("text") or "")
+            if cmds and a.allow_server_hits:
+                commands.append({"hit": u_, "commands": cmds})
     ended = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     out = {"scenario": a.name, "url": url, "status": resp.status if resp else None, "started": started, "ended": ended,
            "cmp": cmp, "choice": a.choice, "choice_how": how, "force_country": a.force_country, "dropped_hosts": drop,
@@ -226,6 +295,8 @@ def run(a):
            "snapshots": snaps, "cookies": {k: [{"name": c["name"], "domain": c["domain"], "httpOnly": c["httpOnly"],
                                                 "expires_days": round((c["expires"] - time.time()) / 86400) if c.get("expires", -1) > 0 else "session"}
                                                for c in v] for k, v in cookies.items()},
+           "server_hosts": server, "server_hits_allowed": bool(a.allow_server_hits), "server_log": server_log,
+           "server_escaped": escaped, "server_commands": commands,
            "requests": order, "console": console}
     json.dump(out, open(base + ".json", "w"), ensure_ascii=False, indent=1)
     summary(out, base)
@@ -240,6 +311,23 @@ def summary(o, base):
     print("CMP: %s | choice: %s (applied by: %s) | forced country: %s" % (o["cmp"], o.get("choice_label", o["choice"]), o["choice_how"], o["force_country"]))
     for e in o.get("errors", []): print("ERROR %s / %s: %s" % (e["phase"], e["step"], cut(e["error"], 300)))
     if o.get("navigations"): print("Main-frame navigations: %s" % "; ".join("[%s] %s" % (n["phase"], cut(n["url"], 90)) for n in o["navigations"]))
+    if o.get("server_hosts"):
+        log = o.get("server_log") or []
+        if o.get("server_hits_allowed"):
+            print("Server endpoint: %d request(s) LET THROUGH to %s (test hits to exclude: %s -> %s)" % (
+                len(log), ", ".join(o["server_hosts"]), o["started"], o["ended"]))
+            for c in o.get("server_commands") or []:
+                print("  server answer to %s asks the browser to call: %s" % (cut(c["hit"], 80), "; ".join(
+                    "%s %s" % (x["command"], cut(x["url"], 110)) for x in c["commands"])))
+            if log and not o.get("server_commands"):
+                print("  no call returned by the server in the HAR (pixels, fetch): what it relays server to server is not visible here")
+        else:
+            print("Server endpoint: %d request(s) to %s intercepted and answered locally (204)%s" % (
+                len(log), ", ".join(o["server_hosts"]),
+                "" if o.get("server_escaped") else "; no other request to it seen (scripts it serves excepted)"))
+        for x in o.get("server_escaped") or []:
+            print("ALERT: request to the server endpoint not seen by the interception, it may have reached the server: [%s] %s %s (status %s)"
+                  % (x["phase"], x["type"], cut(x["url"], 120), x["status"]))
     if o.get("dropped_hosts"): print("Dropped hosts (requests recorded, then aborted: nothing reached them): %s" % ", ".join(o["dropped_hosts"]))
     print("Full record: %s.json and %s.har (search them with `find` before stating that something is absent)" % (base, base))
     for ph, s in o["snapshots"].items():
@@ -325,6 +413,7 @@ if __name__ == "__main__":
     r.add_argument("--force-country"); r.add_argument("--land-params"); r.add_argument("--action-js")
     r.add_argument("--drop-hosts"); r.add_argument("--block-cmp", action="store_true");
     r.add_argument("--drop-urls"); r.add_argument("--expect-vendors"); r.add_argument("--header-host"); r.add_argument("--header")
+    r.add_argument("--server-host"); r.add_argument("--allow-server-hits", action="store_true")
     r.add_argument("--screenshot", action="store_true", help="save a screenshot after each step");
     r.add_argument("--next"); r.add_argument("--wait", type=float, default=7); r.add_argument("--out", default="live")
     r.add_argument("--locale", default="fr-FR"); r.add_argument("--timezone", default="Europe/Paris")

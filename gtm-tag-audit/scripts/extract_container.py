@@ -1291,6 +1291,62 @@ def one_line(t):
                                             cut(" || ".join(cond(c) for c in t.get("blocking", [])), 110))
 
 
+# Secrets (access tokens of conversion APIs, API keys) sit in clear in containers, mostly in constant
+# variables of server containers. The view and the raw file are kept and shared: mask them by default.
+SECRET_NAME_RE = re.compile(r"token|secret|api[\s_-]?key|access[\s_-]?key|passw(or)?d|oauth|bearer|"
+                            r"private[\s_-]?key|credential", re.I)
+_CONST_REF_RE = re.compile(r"^\{\{constant:([^{}]+)\}\}$")
+
+
+def _secret_value(v):
+    """A literal value long enough to be a secret, not a reference or a sentence."""
+    if not isinstance(v, str):
+        return None
+    m = _CONST_REF_RE.match(v.strip())
+    v = m.group(1) if m else v.strip()
+    if len(v) < 12 or " " in v or v.startswith("{{"):
+        return None
+    return v
+
+
+def find_secrets(view):
+    """Values to mask: constants whose name says secret, and secret-named fields of tags. Returns {value: label}."""
+    found = {}
+    for var in view.get("variables") or []:
+        name = str(var.get("name") or "")
+        params = var.get("params") or {}
+        if SECRET_NAME_RE.search(name):
+            for v in (params.get("value"), params.get("constantValue")):
+                s = _secret_value(v)
+                if s:
+                    found.setdefault(s, "variable " + name)
+
+    def walk(o, key, where):
+        if isinstance(o, dict):
+            for k, x in o.items():
+                walk(x, k, where)
+        elif isinstance(o, list):
+            for x in o:
+                walk(x, key, where)
+        elif key and SECRET_NAME_RE.search(str(key)):
+            s = _secret_value(o)
+            if s:
+                found.setdefault(s, "%s, field %s" % (where, key))
+    for t in view.get("tags") or []:
+        where = "tag %s" % t.get("id")
+        walk(t.get("params"), None, where)
+        walk(t.get("event_parameters"), None, where)
+    return found
+
+
+def mask_text(text, secrets):
+    """Replaces each secret (as written in JSON or plain text) by a mask that keeps its length."""
+    for s in sorted(secrets, key=len, reverse=True):
+        mask = "[secret masked: %d chars]" % len(s)
+        text = text.replace(json.dumps(s, ensure_ascii=False)[1:-1], mask).replace(s, mask)
+    return text
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file")
@@ -1298,6 +1354,8 @@ def main():
     ap.add_argument("--raw")
     ap.add_argument("--table", action="store_true")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--keep-secrets", action="store_true",
+                    help="keep access tokens and API keys in clear in the view and the raw file (masked by default)")
     a = ap.parse_args()
 
     text = read_text(a.file)
@@ -1374,6 +1432,21 @@ def main():
                     notes.append("The paused Conversion Linker %s had URL passthrough on, and no Google tag setting of "
                                  "this container sets it: URL passthrough is probably lost (to confirm in the "
                                  "interface, or set by the CMP)." % t["id"])
+    secrets = find_secrets(view)
+    if secrets:
+        labels = sorted(set(secrets.values()))
+        if a.keep_secrets:
+            notes.append("%d secret value(s) (access tokens, API keys) kept in clear on request (--keep-secrets): %s. "
+                         "Never copy them into the workbook or a shared file." % (len(secrets), "; ".join(labels)))
+        else:
+            notes.append("%d secret value(s) (access tokens, API keys) masked in this output and in --raw: %s. "
+                         "Report that the container holds them in clear (a finding to watch), never their value; "
+                         "--keep-secrets shows them." % (len(secrets), "; ".join(labels)))
+            view = json.loads(mask_text(json.dumps(view, ensure_ascii=False), secrets))
+            tags, meta, notes = view["tags"], view["meta"], view["notes"]
+            server_side, checks = view["server_side"], view["checks"]
+            settings = view.get("google_tag_settings", settings)
+            raw = json.loads(mask_text(json.dumps(raw, ensure_ascii=False), secrets))
     print("Platform : %s | Source : %s" % (plat, src))
     print("Meta     :", json.dumps(meta, ensure_ascii=False)[:600])
     for n in notes:
