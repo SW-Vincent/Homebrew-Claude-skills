@@ -29,7 +29,8 @@ def main(folder):
         print(("PASS " if good else "FAIL ") + "%s. %s" % (n, msg))
 
     tag32 = r"\b32\b|vendor capi|vendor conversions"
-    res(1, any(re.search(tag32, x) and re.search(r"\b52\b", x) and "user_data" in x and re.search(r"email|e-mail|mail", x)
+    # the transformation may be named by its number (52) or by what it is (its name, "the exclusion")
+    res(1, any(re.search(tag32, x) and re.search(r"\b52\b|transformation|exclu", x) and "user_data" in x and re.search(r"email|e-mail|mail", x)
                and re.search(r"a confirmer|to confirm|a corriger|to fix", t) for t, x in fin),
         "tag 32 reads user_data.email that transformation 52 removes for it")
     res(2, any(re.search(r"\b45\b|consent_vendors", x) and re.search(r"\b(12|13|32|33)\b|bloqu|block|declencheur|trigger", x)
