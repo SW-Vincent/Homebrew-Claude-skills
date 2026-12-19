@@ -689,6 +689,176 @@ def google_tag_checks(rows):
     return out
 
 
+EXPORT_EVENTS = {"CONSENT_INIT": "gtm.init_consent", "INIT": "gtm.init", "PAGEVIEW": "gtm.js", "DOM_READY": "gtm.dom",
+                 "WINDOW_LOADED": "gtm.load", "CLICK": "gtm.click", "LINK_CLICK": "gtm.linkClick",
+                 "FORM_SUBMISSION": "gtm.formSubmit", "HISTORY_CHANGE": "gtm.historyChange", "TIMER": "gtm.timer",
+                 "SCROLL_DEPTH": "gtm.scrollDepth", "ELEMENT_VISIBILITY": "gtm.elementVisibility",
+                 "YOU_TUBE_VIDEO": "gtm.video", "JS_ERROR": "gtm.pageError"}
+ANY_RE = r"\s*(\^?\.\*\$?|\^?\.\+\$?|\.)\s*"
+
+
+def _norm_rule(r):
+    """A firing or blocking rule as (event, other conditions, has exceptions). event: the GTM event name, 'ANY' when
+    the rule matches every event (regex .*), '?' when the event condition is not a plain equality (left alone)."""
+    if "conditions" in r:  # export: the trigger type gives the event, a custom event its _event filter
+        conds, event = [], EXPORT_EVENTS.get(r.get("type"), r.get("type"))
+        for c in r.get("conditions") or []:
+            m = re.match(r"\{\{_event\}\} (EQUALS|MATCH_REGEX|\w+) (.*)$", c)
+            if m and r.get("type") == "CUSTOM_EVENT":
+                event = m.group(2) if m.group(1) == "EQUALS" else ("ANY" if m.group(1) == "MATCH_REGEX"
+                                                                   and re.fullmatch(ANY_RE, m.group(2)) else "?")
+            else:
+                conds.append(c)
+        if r.get("type") == "CUSTOM_EVENT" and event == "CUSTOM_EVENT":
+            event = "?"
+        return event, frozenset(conds), False
+    conds, event = [], None
+    for c in r.get("if") or []:
+        m = re.match(r"\{\{event\}\} (=|matches regex|[^ ]+) (.*)$", c)
+        if m:
+            event = m.group(2) if m.group(1) == "=" else ("ANY" if m.group(1) == "matches regex"
+                                                          and re.fullmatch(ANY_RE, m.group(2)) else "?")
+        else:
+            conds.append(c)
+    return event or "?", frozenset(conds), bool(r.get("unless"))
+
+
+def blocker_checks(rows):
+    """Blockers that cancel their tag or never apply (family 6), from the conditions alone. A blocker covers a
+    trigger when it matches the same event (or every event) and each of its conditions is one of the trigger's:
+    whenever the trigger fires, the blocker fires too. A blocker whose event is never the event of any trigger of
+    the tag blocks nothing: GTM only applies an exception that fires on the same event."""
+    out = []
+    for r in rows:
+        if r.get("infrastructure") or not str(r.get("status") or "active").startswith("active"):
+            continue
+        fires = [_norm_rule(x) for x in r.get("firing") or []]
+        blocks = [(x, _norm_rule(x)) for x in r.get("blocking") or []]
+        if not fires or not blocks:
+            continue
+        covered = all(any(not bu and be != "?" and (be == "ANY" or be == fe) and bc <= fc for _, (be, bc, bu) in blocks)
+                      for fe, fc, fu in fires)
+        if covered:
+            out.append("tag %s never fires: each of its triggers is covered by a blocker that fires on the same event "
+                       "with the same conditions (or fewer)" % r["id"])
+            continue
+        never = sorted({be for _, (be, _, _) in blocks if be not in ("ANY", "?")
+                        and not re.search(r"[*+?|()\[\]^$]", be)  # a regex under '=': the regex check reports it
+                        and all(fe not in ("ANY", "?") and fe != be for fe, _, _ in fires)})
+        if never:
+            n = sum(1 for _, (be, _, _) in blocks if be in never)
+            out.append("%s of tag %s can never apply: %s on %s, never the event of the tag's triggers (%s), and GTM only "
+                       "applies an exception on the same event" % (
+                           "%d blockers" % n if n > 1 else "blocker", r["id"], "they fire" if n > 1 else "it fires",
+                           ", ".join(never), ", ".join(sorted({fe for fe, _, _ in fires}))))
+    return out
+
+
+PLACEHOLDER_RE = re.compile(r"\b(?:YOUR_[A-Z0-9_]+|INSERT_[A-Z0-9_]+|[A-Z_]*_ID_HERE|REPLACE_ME|XXX_[A-Z_]+)\b"
+                            r"|\bG-X+\b|\bAW-[A-Z]*X[A-Z]*\b|['\"](?:TAG_ID|PIXEL_ID|MEASUREMENT_ID)['\"]")
+
+
+def placeholder_checks(rows):
+    """IDs that cannot be real: a template placeholder (YOUR_TAG_ID...), a GA4 ID of X letters of the wrong length
+    (a real one has 10 characters after G-), Google Ads letters (Google Ads IDs are digits). With a server endpoint in
+    the container a placeholder measurement ID is normal (the server container maps it to the real ID): a note."""
+    server = any((t.get("signals") or {}).get("server_side") for t in rows)
+    found = {}
+    for t in rows:
+        if t.get("infrastructure") or not str(t.get("status") or "active").startswith("active"):
+            continue
+        for m in PLACEHOLDER_RE.finditer(json.dumps(t.get("params"), ensure_ascii=False)):
+            v = m.group(0).strip("'\"")
+            if v.startswith("G-") and len(v) == 12:  # right length: Google's own documentation form, can't tell
+                continue
+            found.setdefault(v, []).append(t["id"])
+    checks, notes = [], []
+    for v, ids in sorted(found.items()):
+        ids = sorted(set(ids), key=lambda x: (len(x), x))
+        if server and re.match(r"G-", v):
+            notes.append("placeholder measurement ID %s in tags %s: normal when the server container maps it to the real "
+                         "ID (a server endpoint is declared here); check it in the server container" % (v, ", ".join(ids)))
+        else:
+            checks.append("placeholder ID %s in tags %s: no vendor account answers to it, the hits are lost"
+                          % (v, ", ".join(ids)))
+    return checks, notes
+
+
+CONSENT_TOKENS = [  # consent identifiers that name one vendor (CMP service names), most specific first
+    ("Meta", r"facebook\w*|fbpixel|meta_?pixel|\bmeta\b"), ("Google Ads", r"google_?ads|adwords|googleadwords|gads"),
+    ("GA4", r"\bgtag\b|google_?analytics|\bga4\b|analytics_google"), ("TikTok", r"tiktok"), ("Xandr", r"xandr|appnexus"),
+    ("Pinterest", r"pinterest"), ("LinkedIn", r"linkedin"), ("Microsoft Ads", r"bing|microsoft_?ads|\buet\b"),
+    ("Criteo", r"criteo"), ("Snapchat", r"snap(chat)?"), ("Hotjar", r"hotjar"), ("Clarity", r"clarity")]
+TAG_VENDORS = [("Meta", r"fbq\(|connect\.facebook\.net|facebook\.com/tr"), ("TikTok", r"ttq\.|analytics\.tiktok\.com"),
+               ("Xandr", r"adnxs\.com"), ("Pinterest", r"pintrk|ct\.pinterest\.com"),
+               ("LinkedIn", r"_linkedin_|snap\.licdn\.com|px\.ads\.linkedin"), ("Microsoft Ads", r"bat\.bing\.com|uetq"),
+               ("Criteo", r"criteo"), ("Snapchat", r"snaptr|sc-static\.net"), ("Hotjar", r"hotjar"),
+               ("Clarity", r"clarity\.ms")]
+
+
+def _tag_vendor(t):
+    typ = str(t.get("type") or "").lstrip("_")
+    if typ in ("awct", "sp", "gclidw", "awcc", "awud"):
+        return "Google Ads"
+    if typ in ("gaawe",) or (typ == "googtag" and _ga_id((t.get("params") or {}).get("tagId"))):
+        return "GA4"
+    text = json.dumps(t.get("params"), ensure_ascii=False) + " ".join(t.get("hosts") or [])
+    hits = {v for v, pat in TAG_VENDORS if re.search(pat, text, re.I)}
+    return hits.pop() if len(hits) == 1 else None
+
+
+def consent_vendor_checks(rows):
+    """A tag whose consent condition names another vendor's CMP service (family 1, consent identifiers): seen as
+    Google Ads and TikTok conversions waiting for the Meta service, GA4 for the Google Ads service."""
+    out = []
+    for t in rows:
+        if t.get("infrastructure") or not str(t.get("status") or "active").startswith("active"):
+            continue
+        vendor = _tag_vendor(t)
+        if not vendor:
+            continue
+        named = set()
+        for r in t.get("firing") or []:
+            for c in (r.get("if") or []) + (r.get("conditions") or []):
+                if re.search(r"\b(does not|not |NOT_)", c):
+                    continue
+                value = c.split("}}", 1)[-1]
+                for v, pat in CONSENT_TOKENS:
+                    if re.search(pat, value, re.I):
+                        named.add(v)
+                        break
+        if named and vendor not in named:
+            out.append("tag %s (%s) waits for the consent of another vendor's CMP service (%s): it follows the visitor's "
+                       "choice for that vendor, not for its own" % (t["id"], vendor, ", ".join(sorted(named))))
+    return out
+
+
+TEST_HOST_RE = re.compile(r"(?<![a-z0-9])(preprod|pre-prod|pprod|staging|recette|test|dev|uat|qualif|integ|sandbox)"
+                          r"(?![a-z])", re.I)
+
+
+def test_host_checks(rows):
+    """Firing conditions on a test host (preprod, staging, recette...): the tag sends test traffic with the same IDs
+    as production unless the IDs differ there (to watch)."""
+    hosts = {}
+    for t in rows:
+        if t.get("infrastructure") or not str(t.get("status") or "active").startswith("active"):
+            continue
+        for r in t.get("firing") or []:
+            for c in (r.get("if") or []) + (r.get("conditions") or []):
+                var, _, value = c.partition("}}")
+                if re.search(r"host|url|Page URL|Hostname", var, re.I) and not re.search(r"\b(does not|not |NOT_)", c):
+                    for h in re.findall(r"[a-z0-9.-]+\.[a-z]{2,}", value.replace("\\", ""), re.I):  # regex escapes
+                        if TEST_HOST_RE.search(h.split(".")[0] + "." + ".".join(h.split(".")[1:-1])) or \
+                                TEST_HOST_RE.search(h):
+                            hosts.setdefault(h.lower(), set()).add(t["id"])
+    if not hosts:
+        return []
+    return ["firing conditions name test hosts (%s): tags %s fire there, with the production IDs unless the site sets "
+            "others; check that test traffic is kept out of the reports" % (
+                ", ".join(sorted(hosts)), ", ".join(sorted({i for v in hosts.values() for i in v}, key=lambda x: (len(x), x))))]
+
+
 def conversion_rule_checks(settings):
     """Conversions defined in Google Ads whose URL conditions cannot hold together. Google Ads adds a domain
     condition (^https?://<domain>) fixed when the conversion event is created; if the page the user entered is
@@ -763,6 +933,42 @@ def destination_info(dest_id):
     pre = (dest_id or "").split("-")[0] + "-" if dest_id and "-" in dest_id else ""
     return {"destination_id": dest_id, "product": {"AW-": "Google Ads", "G-": "Google Analytics 4",
                                                      "DC-": "Floodlight / Campaign Manager 360"}.get(pre, "to confirm")}
+
+
+BUILT_IN_LIKE = ("__e", "__u", "__f", "__aev", "__ctv", "__dbg", "__cid", "__hid", "__r", "__ehl", "__evl", "__sdl",
+                 "__vis", "__tl", "__ytl", "__jel", "__lcl", "__cl", "__fsl", "__hl", "__gas_default")
+
+
+def unused_client_variables(macros, tags, preds):
+    """Variables (macros) that no tag, condition or used variable refers to: leftovers (an old cookie, a Universal
+    Analytics setting), to watch. Types that GTM's built-in variables use (page URL, referrer, event, click and form
+    variables, container ID...) are left out: an enabled built-in variable is compiled even when nothing uses it."""
+    def refs(o, acc):
+        if isinstance(o, list):
+            if len(o) == 2 and o[0] == "macro" and isinstance(o[1], int):
+                acc.add(o[1])
+            for x in o:
+                refs(x, acc)
+        elif isinstance(o, dict):
+            for x in o.values():
+                refs(x, acc)
+    used = set()
+    refs(tags, used)
+    refs(preds, used)
+    todo = list(used)
+    while todo:
+        j = todo.pop()
+        if 0 <= j < len(macros):
+            more = set()
+            refs(macros[j], more)
+            for k in more - used:
+                used.add(k)
+                todo.append(k)
+    unused = [j for j, m in enumerate(macros) if j not in used and m.get("function") not in BUILT_IN_LIKE]
+    if not unused:
+        return []
+    return ["variables no tag, condition or other variable uses (leftovers, to watch): %s" % "; ".join(
+        "m%d %s" % (j, _gtm_macro_desc(macros[j], macros)) for j in unused)]
 
 
 def gtm_client(text, include_infra):
@@ -936,6 +1142,11 @@ def gtm_client(text, include_infra):
               for k, u in sorted(suspect.items())]
     checks += conversion_rule_checks(settings)
     checks += google_tag_checks(out_tags)
+    checks += blocker_checks(out_tags) + consent_vendor_checks(out_tags) + test_host_checks(out_tags)
+    ph_checks, ph_notes = placeholder_checks(out_tags)
+    checks += ph_checks
+    notes += ph_notes
+    checks += unused_client_variables(macros, tags, preds)
     variables = [{"id": "m%d" % i, "type": m.get("function"), "reads": _gtm_macro_desc(m, macros),
                   **({"code": _gtm_render(m.get("vtp_javascript"), macros)} if m.get("function") == "__jsm" else {}),
                   **({"params": {k[4:]: _gtm_render(v, macros) for k, v in sorted(m.items()) if k.startswith("vtp_")}}
@@ -1416,6 +1627,9 @@ def gtm_export(d, include_infra):
     checks += transformation_checks(cv, transformations, variables)
     checks += unused_export_elements(cv, transformations)
     checks += google_tag_checks(tags)
+    checks += blocker_checks(tags) + consent_vendor_checks(tags) + test_host_checks(tags)
+    ph_checks, ph_notes = placeholder_checks(tags)
+    checks += ph_checks
     c = cv.get("container", {})
     meta = {"container_public_id": c.get("publicId"), "container_name": c.get("name"),
             "usage_context": c.get("usageContext"), "_clients": clients, "_transformations": transformations,
@@ -1428,7 +1642,7 @@ def gtm_export(d, include_infra):
     notes = ["Interface export: names, triggers, blockers and native consent settings are available.",
              "What each {{Variable}} reads is in the 'variables' list of the view (--out).",
              "Infrastructure tags (listeners) do not exist in an export: the tag count differs from the client code."]
-    notes += tf_notes
+    notes += tf_notes + ph_notes
     if server:
         notes.append("Server container: tags receive the event data built by a client; triggers fire on the client and "
                      "the event name (Client Name, Event Name). Read the method in "
@@ -2145,10 +2359,12 @@ def main():
                 a0, a1 = pr.get("arg0"), pr.get("arg1")
                 if isinstance(a0, list) and len(a0) == 2 and a0[0] == "macro" and a0[1] < len(macros):
                     m = macros[a0[1]]
-                    if m.get("function") == "__v" and not m.get("vtp_setDefaultValue") and (
+                    if m.get("function") in ("__v", "__d") and not m.get("vtp_setDefaultValue") and (
                             (pr.get("function") == "_re" and str(a1) in (".+", ".*", "^.+$", ".")) or
                             (pr.get("function") == "_eq" and pr.get("negate") and a1 == "")):
-                        txt = "dataLayer %s %s %r" % (m.get("vtp_name"), "matches" if pr["function"] == "_re" else "does not equal", a1)
+                        what = ("dataLayer %s" % m.get("vtp_name") if m["function"] == "__v" else
+                                "page element %s (absent element or attribute)" % _gtm_macro_desc(m, macros))
+                        txt = "%s %s %r" % (what, "matches" if pr["function"] == "_re" else "does not equal", a1)
                         (loose_block if i_pr in unless_idx else loose).append(txt)
             if loose_block:
                 notes.append("Blocker exceptions also TRUE while the variable is unset (GTM compares it as the text 'undefined'), "

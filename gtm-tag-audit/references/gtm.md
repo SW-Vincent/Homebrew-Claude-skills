@@ -117,7 +117,10 @@ A Data Layer variable with no default value that is not set yet is compared as t
 is therefore also true while it is unset. Check what the variable holds at each event that can
 fire the tag, including when the CMP or the utility tag that sets it never runs (blocked by the
 visitor). Fix: a default value (empty) on the variable, or a condition that excludes
-`undefined`. The extraction script lists such conditions in a `Note`.
+`undefined`. The extraction script lists such conditions in a `Note`. A DOM element variable
+behaves the same when the element or its attribute is absent from the page: a condition such as
+"page element matches `.+`" is true there too (seen on Google Ads tags meant to send an e-mail read
+from a form field); its verdict is "to confirm", since only the page shows whether the element exists.
 
 ### Paused tags in the client code
 A tag paused in the interface appears as `__paused`, with only `vtp_originalTagType` (original

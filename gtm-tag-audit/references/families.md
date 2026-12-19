@@ -8,7 +8,9 @@ the rarer forms, under the same titles. A new case goes under the family whose q
 ### Consent identifiers: what reading settles, what the live check settles
 Settle from the container: the same vendor written two ways, an operator that cannot match
 (`equals` against a list), a consent condition only evaluated on events that happen before the
-CMP's update event (the condition stays frozen at its first value on that page). Leave to the live
+CMP's update event (the condition stays frozen at its first value on that page), a tag waiting for
+another vendor's CMP service (a Google Ads conversion on the Meta service: it follows the visitor's
+choice for Meta; the script flags it when the service is named in the condition). Leave to the live
 check, never stated as a fact: when the CMP pushes its events (on every page load, before any
 choice, only on a choice), whether each identifier is one the CMP really publishes (a typo such as a
 doubled letter only shows there), what a custom script or a derived variable really returns, whether
@@ -286,6 +288,20 @@ expressions in order and returns the first that matches: read the order (a broad
 before a narrow one swallows it) and the escapes (in a JavaScript string, `"\a"` is just `a`, so
 `"\.php"` written as `".php"` matches any character). Check a few real URLs against it by hand; the
 result feeds every report built on those groups.
+
+### Blockers, IDs and hosts the script reads from the conditions
+- A blocker that covers its trigger (same event or every event, its conditions among the trigger's):
+  the tag never fires. A blocker on another event than every trigger of its tag (`gtm.click` against
+  `gtm.linkClick`, `gtm.dom` against `gtm.js`) never applies: GTM only applies an exception that
+  fires on the same event, so whatever it meant to hold back goes through. Both `ANOMALY`.
+- A placeholder ID (`YOUR_TAG_ID`, `G-XXXXXX` of the wrong length, letters in a Google Ads ID):
+  without a server container, the hits reach no account (`ANOMALY`); with one, a placeholder
+  measurement ID is normal when the server maps it to the real ID (a `Note`; check the server side).
+- Firing conditions on a test host (preprod, staging, recette): the tag sends test traffic, with
+  the production IDs unless the site sets others; "to watch" by default, "to fix" when those tags
+  send to the production accounts (their IDs are literal) and nothing keeps that traffic out.
+- Variables no tag, condition or other variable uses (client code; the export lists them too):
+  leftovers, "to watch" (family 3). Built-in variables are left out: they are compiled when enabled.
 
 ### Conditions that look impossible
 A condition on a variable that reads the page (JavaScript, DOM element, cookie) depends on the site:

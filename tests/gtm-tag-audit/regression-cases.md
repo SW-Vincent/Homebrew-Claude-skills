@@ -146,3 +146,16 @@ its folder name here.
     only), the KPI and the by-platform total say "unknown" (real MTM pre-audit, 2026-12-17). Unit test.
 40. A carried-over pre-audit description is not repeated in the notes of the full audit (the name change stays
     in `changes`); the full audit follows the user's current language. Unit test; `pre-audit-to-full-audit`.
+41. Blockers the script reads from the conditions (issue #25): a blocker that covers its trigger (tag 60 of the
+    example container, which 8 cold runs found only by reading the rules), and blockers on another event than
+    every trigger of their tag (`gtm.click` for `gtm.linkClick`, `gtm.dom` for `gtm.js`: two real pre-audits,
+    2026-12-16), which never apply. A blocker narrower than its trigger is a normal exception, not flagged.
+    Unit tests; scenario `consent-services-and-blockers`.
+42. A tag waiting for another vendor's CMP service (five tags in a real pre-audit, 2026-12-16: Google Ads, Xandr and
+    TikTok on the Meta service, GA4 on the Google Ads service); test hosts in firing conditions; a template ID
+    (`YOUR_TAG_ID`). A placeholder measurement ID behind a server container stays a note (the three server-side
+    scenarios keep `G-XXXXXX` on purpose); `G-XXXXXXXXXX`, the right length, is not flagged (Google's own
+    documentation form, and the anonymisation of these tests). Unit tests; `consent-services-and-blockers`.
+43. Variables nothing uses in client code (built-in types left out: compiled when enabled); a DOM element
+    variable tested with `.+` noted like an unset Data Layer variable; optional Tags columns `vendor_id` and
+    `consent`. Unit tests.

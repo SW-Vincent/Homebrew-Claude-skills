@@ -379,6 +379,76 @@ class Extraction(unittest.TestCase):
         tag = [t for t in tc["tags"] if t["id"] == "111"][0]
         self.assertIn("Meta consent API: fbq consent revoke", tag["signals"]["consent_api"])
 
+    def test_blocker_checks(self):
+        """Issue #25 and #17 (real pre-audits, 2026-12-16 and 17): a blocker covering its trigger (tag 60 of the example
+        container), blockers on gtm.click or gtm.dom for a gtm.linkClick or gtm.js trigger, which never apply."""
+        _, view = extract(example("gtm_client_code_example.js"))
+        self.assertTrue(any(c.startswith("tag 60 never fires") for c in view["checks"]), view["checks"])
+        import extract_container as ec
+        rows = [{"id": "1", "firing": [{"if": ["{{event}} = gtm.linkClick", "[listener __lcl 1_2]"], "unless": []}],
+                 "blocking": [{"if": ["{{event}} = gtm.click", "{{dataLayer:gtm.elementClasses}} contains a"], "unless": []},
+                              {"if": ["{{event}} = gtm.click", "{{dataLayer:gtm.elementClasses}} contains b"], "unless": []}]},
+                {"id": "2", "firing": [{"if": ["{{event}} = purchase"], "unless": []}],
+                 "blocking": [{"if": ["{{event}} = purchase", "{{cookie:x}} contains y"], "unless": []}]},
+                {"id": "3", "firing": [{"if": ["{{event}} = gtm.js"], "unless": []}],
+                 "blocking": [{"if": ["{{event}} = gtm.js", "{{url.PATH}} contains /a"], "unless": []},
+                              {"if": ["{{event}} = gtm.dom", "{{dataLayer:viewId}} = search"], "unless": []}]}]
+        out = "\n".join(ec.blocker_checks(rows))
+        self.assertIn("2 blockers of tag 1 can never apply: they fire on gtm.click", out)
+        self.assertIn("blocker of tag 3 can never apply: it fires on gtm.dom", out)
+        self.assertNotIn("tag 2", out)  # a blocker narrower than its trigger is a normal exception
+        export = [{"id": "9", "firing": [{"type": "CUSTOM_EVENT", "conditions": ["{{_event}} EQUALS lead", "{{Page Path}} CONTAINS /a"]}],
+                   "blocking": [{"type": "CUSTOM_EVENT", "conditions": ["{{_event}} MATCH_REGEX .*", "{{Page Path}} CONTAINS /a"]}]}]
+        self.assertTrue(ec.blocker_checks(export)[0].startswith("tag 9 never fires"))
+
+    def test_placeholder_consent_vendor_test_host_unused_checks(self):
+        """Issue #17 (real pre-audits, anonymised): YOUR_TAG_ID in a custom HTML tag; G-XXXXXX behind a server container
+        (a note, not a check); a Google Ads conversion waiting for the Meta service of tarteaucitron; firing conditions on a
+        preproduction host; a variable nothing uses."""
+        import extract_container as ec
+        rows = [{"id": "4", "type": "__html", "params": {"html": "<script>pixel('init','YOUR_TAG_ID')</script>"}},
+                {"id": "5", "type": "__gaawe", "params": {"measurementIdOverride": "G-XXXXXX"}},
+                {"id": "6", "type": "__gaawe", "params": {"measurementIdOverride": "G-XXXXXXXXXX"}}]
+        checks, notes = ec.placeholder_checks(rows)
+        self.assertEqual(len(checks), 2, checks)
+        self.assertIn("placeholder ID YOUR_TAG_ID in tags 4", checks[1] + checks[0])
+        rows[1]["signals"] = {"server_side": ["GA4 event routed to the server endpoint https://sgtm.example-shop.com"]}
+        checks, notes = ec.placeholder_checks(rows)
+        self.assertEqual([c for c in checks if "G-XXXXXX " in c], [])
+        self.assertIn("placeholder measurement ID G-XXXXXX in tags 5", notes[0])
+        tags = [{"id": "50", "type": "__awct", "params": {}, "firing": [{"if": [
+                    "{{cookie:tarteaucitron}} contains !facebookpixel=true", "{{event}} = gtm.linkClick",
+                    "{{url.HOST}} = preprod.example-shop.com"], "unless": []}]},
+                {"id": "51", "type": "__awct", "params": {}, "firing": [{"if": [
+                    "{{cookie:tarteaucitron}} contains !googleads=true", "{{url.HOST}} does not equal test.example-shop.com"],
+                    "unless": []}]},
+                {"id": "52", "type": "__html", "params": {"html": "<script>ttq.track('x')</script>"}, "firing": [{"if": [
+                    "{{cookie:cmp}} contains marketing"], "unless": []}]}]
+        out = ec.consent_vendor_checks(tags)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("tag 50 (Google Ads) waits for the consent of another vendor's CMP service (Meta)", out[0])
+        hosts = ec.test_host_checks(tags)
+        self.assertIn("preprod.example-shop.com", hosts[0])
+        self.assertNotIn("test.example-shop.com", hosts[0])
+        macros = [{"function": "__e"}, {"function": "__k", "vtp_name": "old_cmp"}, {"function": "__u", "vtp_component": "URL"},
+                  {"function": "__v", "vtp_name": "price"}, {"function": "__jsm", "vtp_javascript": ["template", ["macro", 3]]}]
+        tags_raw = [{"function": "__html", "vtp_html": ["template", ["macro", 4]]}]
+        preds = [{"function": "_eq", "arg0": ["macro", 0], "arg1": "gtm.js"}]
+        out = ec.unused_client_variables(macros, tags_raw, preds)
+        self.assertEqual(len(out), 1)
+        self.assertIn("m1 cookie:old_cmp", out[0])
+        self.assertNotIn("m2", out[0])  # a URL variable may be an enabled built-in
+        self.assertNotIn("m3", out[0])  # used through the JS variable m4
+
+    def test_unset_page_element_in_condition_is_noted(self):
+        js = """var data = {"resource": {"version":"1","macros":[{"function":"__e"},{"function":"__d","vtp_elementSelector":"#email","vtp_attributeName":"value","vtp_selectorType":"CSS"}],
+"tags":[{"function":"__awct","tag_id":5}],
+"predicates":[{"function":"_eq","arg0":["macro",0],"arg1":"gtm.js"},{"function":"_re","arg0":["macro",1],"arg1":".+"}],
+"rules":[[["if",0,1],["add",0]]]}};"""
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, view = extract(write(tmp, "gtm.js", js))
+        self.assertTrue(any("page element" in n and "absent element" in n for n in view["notes"]), view["notes"])
+
     def test_regex_pattern_under_plain_operator_is_checked(self):
         # client code: blocker on event ".*" compared with "=" (regex box unchecked), and the same with _re
         js = """var data = {"resource": {"version":"1","macros":[{"function":"__e"},{"function":"__k","vtp_name":"cmp"}],
@@ -678,6 +748,20 @@ class Workbook(unittest.TestCase):
         self.assertIn("unknown", values)
         self.assertTrue(any(isinstance(v, str) and "(excluding MTM: unknown)" in v for v in values))
         self.assertTrue(any(isinstance(v, str) and v.startswith("Active tags by destination") for v in values))
+
+    def test_optional_vendor_id_and_consent_columns(self):
+        """Issue #17: the vendor ID and what holds the tag had to go in Notes."""
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        ws = openpyxl.load_workbook(self.out)["Tags"]
+        self.assertIsNone(ws["L1"].value)
+        self.spec["tags"][0]["vendor_id"] = "G-XXXXXXXXXX"
+        self.spec["tags"][1]["consent"] = "Native consent setting: analytics_storage"
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        ws = openpyxl.load_workbook(self.out)["Tags"]
+        self.assertEqual((ws["L1"].value, ws["M1"].value), ("Vendor ID", "What holds it until consent"))
+        self.assertEqual(ws["L2"].value, "G-XXXXXXXXXX")
+        self.assertEqual(ws["M3"].value, "Native consent setting: analytics_storage")
+        self.assertTrue(list(ws.tables.values())[0].ref.startswith("A1:M"))
 
     def test_inactive_unknown_for_every_platform(self):
         """Real MTM pre-audit (2026-12-17): with only client code, the inactive total and the KPI said 0."""

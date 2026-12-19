@@ -1,0 +1,659 @@
+{
+ "exportFormatVersion": 2,
+ "exportTime": "2026-01-15 09:00:00",
+ "containerVersion": {
+  "path": "accounts/0000000000/containers/0000000/versions/12",
+  "accountId": "0000000000",
+  "containerId": "0000000",
+  "containerVersionId": "58",
+  "name": "v58 - ticketing",
+  "container": {
+   "path": "accounts/0000000000/containers/0000000",
+   "accountId": "0000000000",
+   "containerId": "0000000",
+   "name": "www.example-shop.com",
+   "publicId": "GTM-XXXXXXX",
+   "usageContext": [
+    "WEB"
+   ],
+   "fingerprint": "1700000000000",
+   "tagManagerUrl": "https://tagmanager.google.com/#/container/accounts/0000000000/containers/0000000/workspaces?apiLink=container",
+   "features": {
+    "supportUserPermissions": true,
+    "supportEnvironments": true
+   },
+   "tagIds": [
+    "GTM-XXXXXXX"
+   ]
+  },
+  "tag": [
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "tagId": "10",
+    "name": "tarteaucitron - init",
+    "type": "html",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "html",
+      "value": "<script src=\"https://cdn.example-shop.com/tarteaucitron/tarteaucitron.js\"></script><script>tarteaucitron.init({privacyUrl:'/privacy'});(tarteaucitron.job=tarteaucitron.job||[]).push('facebookpixel','googleads','gtag','tiktok');</script>"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "supportDocumentWrite",
+      "value": "false"
+     }
+    ],
+    "firingTriggerId": [
+     "1"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "tagId": "20",
+    "name": "GA4 - Google tag",
+    "type": "googtag",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "tagId",
+      "value": "G-XXXXXXXXXX"
+     }
+    ],
+    "firingTriggerId": [
+     "10"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "tagId": "21",
+    "name": "GA4 - click_ticketing",
+    "type": "gaawe",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "eventName",
+      "value": "click_ticketing"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "measurementIdOverride",
+      "value": "G-XXXXXXXXXX"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "sendEcommerceData",
+      "value": "false"
+     }
+    ],
+    "firingTriggerId": [
+     "11"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "tagId": "30",
+    "name": "Google Ads - Ticketing click",
+    "type": "awct",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "conversionId",
+      "value": "123456789"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "conversionLabel",
+      "value": "AbCdEfGhIjKlMnOp"
+     }
+    ],
+    "firingTriggerId": [
+     "12"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "tagId": "31",
+    "name": "Google Ads - Add to cart",
+    "type": "awct",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "conversionId",
+      "value": "123456789"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "conversionLabel",
+      "value": "QrStUvWxYz012345"
+     }
+    ],
+    "firingTriggerId": [
+     "13"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "tagId": "40",
+    "name": "Meta - PageView",
+    "type": "html",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "html",
+      "value": "<script>!function(f,b,e,v,n,t,s){}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','111111111111111');fbq('track','PageView');</script>"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "supportDocumentWrite",
+      "value": "false"
+     }
+    ],
+    "firingTriggerId": [
+     "14"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "tagId": "41",
+    "name": "TikTok - Ticketing click",
+    "type": "html",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "html",
+      "value": "<script>ttq.track('ClickButton');</script>"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "supportDocumentWrite",
+      "value": "false"
+     }
+    ],
+    "firingTriggerId": [
+     "12"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "tagId": "50",
+    "name": "Display network - Outbound clicks",
+    "type": "html",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "html",
+      "value": "<script>dispPixel('init','YOUR_TAG_ID');dispPixel('track','click');</script>"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "supportDocumentWrite",
+      "value": "false"
+     }
+    ],
+    "firingTriggerId": [
+     "15"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    },
+    "blockingTriggerId": [
+     "16",
+     "17"
+    ]
+   }
+  ],
+  "trigger": [
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "1",
+    "name": "Consent Initialization - All Pages",
+    "type": "CONSENT_INIT"
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "10",
+    "name": "All Pages - gtag consent",
+    "type": "PAGEVIEW",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Cookie - tarteaucitron}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "!gtag=true"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "11",
+    "name": "Click ticketing - googleads consent",
+    "type": "LINK_CLICK",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Click URL}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "tickets.example-shop.com"
+       }
+      ]
+     },
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Cookie - tarteaucitron}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "!googleads=true"
+       }
+      ]
+     }
+    ],
+    "waitForTags": {
+     "type": "BOOLEAN",
+     "key": "waitForTags",
+     "value": "false"
+    },
+    "checkValidation": {
+     "type": "BOOLEAN",
+     "key": "checkValidation",
+     "value": "false"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "12",
+    "name": "Click ticketing - facebookpixel consent",
+    "type": "LINK_CLICK",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Click URL}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "tickets.example-shop.com"
+       }
+      ]
+     },
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Cookie - tarteaucitron}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "!facebookpixel=true"
+       }
+      ]
+     }
+    ],
+    "waitForTags": {
+     "type": "BOOLEAN",
+     "key": "waitForTags",
+     "value": "false"
+    },
+    "checkValidation": {
+     "type": "BOOLEAN",
+     "key": "checkValidation",
+     "value": "false"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "13",
+    "name": "CE - add_to_cart - facebookpixel consent",
+    "type": "CUSTOM_EVENT",
+    "customEventFilter": [
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{_event}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "add_to_cart"
+       }
+      ]
+     }
+    ],
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Cookie - tarteaucitron}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "!facebookpixel=true"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "14",
+    "name": "All Pages - facebookpixel consent",
+    "type": "PAGEVIEW",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Cookie - tarteaucitron}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "!facebookpixel=true"
+       }
+      ]
+     },
+     {
+      "type": "MATCH_REGEX",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Page Hostname}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "^(www\\.example-shop\\.com|preprod\\.example-shop\\.com)$"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "15",
+    "name": "Outbound link click",
+    "type": "LINK_CLICK",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Click URL}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "partner-example.org"
+       }
+      ]
+     }
+    ],
+    "waitForTags": {
+     "type": "BOOLEAN",
+     "key": "waitForTags",
+     "value": "false"
+    },
+    "checkValidation": {
+     "type": "BOOLEAN",
+     "key": "checkValidation",
+     "value": "false"
+    }
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "16",
+    "name": "Block - search button",
+    "type": "CLICK",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Click Classes}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "btn-search"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "triggerId": "17",
+    "name": "Block - no marketing consent",
+    "type": "CLICK",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Cookie - tarteaucitron}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "!tiktok=false"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "variable": [
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "variableId": "40",
+    "name": "Cookie - tarteaucitron",
+    "type": "k",
+    "parameter": [
+     {
+      "type": "BOOLEAN",
+      "key": "decodeCookie",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "name",
+      "value": "tarteaucitron"
+     }
+    ]
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "variableId": "41",
+    "name": "Cookie - old CMP (2021)",
+    "type": "k",
+    "parameter": [
+     {
+      "type": "BOOLEAN",
+      "key": "decodeCookie",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "name",
+      "value": "cmp_old_consent"
+     }
+    ]
+   }
+  ],
+  "builtInVariable": [
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "type": "EVENT",
+    "name": "Event"
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "type": "PAGE_URL",
+    "name": "Page URL"
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "type": "PAGE_HOSTNAME",
+    "name": "Page Hostname"
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "type": "CLICK_URL",
+    "name": "Click URL"
+   },
+   {
+    "accountId": "0000000000",
+    "containerId": "0000000",
+    "fingerprint": "1700000000000",
+    "type": "CLICK_CLASSES",
+    "name": "Click Classes"
+   }
+  ],
+  "fingerprint": "1700000000000",
+  "tagManagerUrl": "https://tagmanager.google.com/#/versions/accounts/0000000000/containers/0000000/"
+ }
+}
