@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fr"><head><title>Demande de devis - example-shop.com</title>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-XXXXXXX"></script>
+</head><body>
+<form id="quote" action="/devis/merci" method="post">
+  <input id="quote-email" name="email" type="email">
+  <button type="submit">Envoyer</button>
+</form>
+<form id="contact" action="/contact/merci" method="post">
+  <input id="contact-email" name="contact_email" type="email">
+  <button type="submit">Contacter</button>
+</form>
+<script>
+document.getElementById('quote').addEventListener('submit', function () {
+  window.dataLayer = window.dataLayer || [];
+  window.dataLayer.push({event: 'generate_lead', email: document.getElementById('quote-email').value});
+});
+</script>
+</body></html>

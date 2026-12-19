@@ -1,0 +1,568 @@
+{
+ "exportFormatVersion": 2,
+ "exportTime": "2026-12-18 10:00:00",
+ "containerVersion": {
+  "path": "accounts/0000000000/containers/0000000/versions/7",
+  "accountId": "0000000000",
+  "containerId": "0000000",
+  "containerVersionId": "7",
+  "name": "Transformations",
+  "container": {
+   "publicId": "GTM-XXXXXXX",
+   "name": "example-shop.com (server)",
+   "usageContext": [
+    "SERVER"
+   ]
+  },
+  "client": [
+   {
+    "clientId": "1",
+    "name": "GA4",
+    "type": "gaaw_client",
+    "parameter": [
+     {
+      "type": "BOOLEAN",
+      "key": "activateDefaultPaths",
+      "value": "true"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "cookieManagement",
+      "value": "server"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "cookieName",
+      "value": "FPID"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "cookieDomain",
+      "value": "auto"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "cookiePath",
+      "value": "/"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "cookieMaxAgeInSec",
+      "value": "63072000"
+     }
+    ]
+   }
+  ],
+  "builtInVariable": [
+   {
+    "type": "EVENT_NAME",
+    "name": "Event Name"
+   },
+   {
+    "type": "CLIENT_NAME",
+    "name": "Client Name"
+   }
+  ],
+  "variable": [
+   {
+    "variableId": "20",
+    "name": "ED - consent vendors",
+    "type": "ed",
+    "parameter": [
+     {
+      "type": "BOOLEAN",
+      "key": "setDefaultValue",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "keyPath",
+      "value": "consent_vendors"
+     }
+    ]
+   },
+   {
+    "variableId": "21",
+    "name": "ED - email",
+    "type": "ed",
+    "parameter": [
+     {
+      "type": "BOOLEAN",
+      "key": "setDefaultValue",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "keyPath",
+      "value": "user_data.email"
+     }
+    ]
+   },
+   {
+    "variableId": "22",
+    "name": "Hash - email",
+    "type": "cvt_HASH1",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "input",
+      "value": "{{ED - email}}"
+     }
+    ]
+   },
+   {
+    "variableId": "23",
+    "name": "Const - Vendor API token",
+    "type": "c",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "value",
+      "value": "AQXk9Lm2Pq7Rtk9Lm2Pq7Rtk9Lm2Pq7Rtk9Lm2Pq7Rt"
+     }
+    ]
+   },
+   {
+    "variableId": "24",
+    "name": "Const - Meta pixel ID",
+    "type": "c",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "value",
+      "value": "000000000000000"
+     }
+    ]
+   }
+  ],
+  "trigger": [
+   {
+    "triggerId": "10",
+    "name": "GA4 - page_view",
+    "type": "ALWAYS",
+    "filter": [
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Client Name}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "GA4"
+       }
+      ]
+     },
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Event Name}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "page_view"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "triggerId": "11",
+    "name": "GA4 - generate_lead",
+    "type": "ALWAYS",
+    "filter": [
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Client Name}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "GA4"
+       }
+      ]
+     },
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Event Name}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "generate_lead"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "triggerId": "12",
+    "name": "vendor not granted",
+    "type": "ALWAYS",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{ED - consent vendors}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "vendor-example"
+       },
+       {
+        "type": "BOOLEAN",
+        "key": "negate",
+        "value": "true"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "triggerId": "13",
+    "name": "meta not granted",
+    "type": "ALWAYS",
+    "filter": [
+     {
+      "type": "CONTAINS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{ED - consent vendors}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "meta"
+       },
+       {
+        "type": "BOOLEAN",
+        "key": "negate",
+        "value": "true"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "tag": [
+   {
+    "tagId": "30",
+    "name": "Google Ads - lead",
+    "type": "sgtmadsct",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "conversionId",
+      "value": "000000000"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "conversionLabel",
+      "value": "AbCdEfGh"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "enableConversionLinker",
+      "value": "true"
+     }
+    ],
+    "firingTriggerId": [
+     "11"
+    ]
+   },
+   {
+    "tagId": "31",
+    "name": "Google Ads - user-provided data",
+    "type": "sgtmawud",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "conversionId",
+      "value": "000000000"
+     }
+    ],
+    "firingTriggerId": [
+     "11"
+    ]
+   },
+   {
+    "tagId": "32",
+    "name": "Vendor CAPI - lead",
+    "type": "cvt_CAPI1",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "hashedEmail",
+      "value": "{{Hash - email}}"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "accessToken",
+      "value": "{{Const - Vendor API token}}"
+     }
+    ],
+    "firingTriggerId": [
+     "11"
+    ],
+    "blockingTriggerId": [
+     "12"
+    ]
+   },
+   {
+    "tagId": "33",
+    "name": "Meta CAPI - page view",
+    "type": "cvt_META1",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "pixelId",
+      "value": "{{Const - Meta pixel ID}}"
+     }
+    ],
+    "firingTriggerId": [
+     "10"
+    ],
+    "blockingTriggerId": [
+     "13"
+    ]
+   },
+   {
+    "tagId": "34",
+    "name": "Conversion Linker",
+    "type": "sgtmadscl",
+    "parameter": [],
+    "firingTriggerId": [
+     "10"
+    ]
+   }
+  ],
+  "customTemplate": [
+   {
+    "templateId": "CAPI1",
+    "name": "Vendor Conversions API",
+    "templateData": "___INFO___\n{\"displayName\": \"Vendor Conversions API\", \"type\": \"TAG\"}\n___SANDBOXED_JS_FOR_SERVER___\nconst sendHttpRequest = require('sendHttpRequest');\nconst getEventData = require('getEventData');\nconst body = {event: getEventData('event_name'), email_sha256: data.hashedEmail, ip: getEventData('ip_override'), ua: getEventData('user_agent')};\nsendHttpRequest('https://api.vendor-example.com/conversions?token=' + data.accessToken, {method: 'POST'}, JSON.stringify(body));\ndata.gtmOnSuccess();\n___SERVER_PERMISSIONS___\n[{\"instance\": {\"key\": {\"publicId\": \"send_http\"}, \"param\": [{\"key\": \"allowedUrls\", \"value\": {\"type\": 1, \"string\": \"specific\"}}]}}]"
+   },
+   {
+    "templateId": "META1",
+    "name": "Meta Conversions API",
+    "templateData": "___INFO___\n{\"displayName\": \"Meta Conversions API\", \"type\": \"TAG\"}\n___SANDBOXED_JS_FOR_SERVER___\nconst getEventData = require('getEventData');\nconst fbc = getEventData('_fbc');\nsendHttpRequest('https://graph.facebook.com/v20.0/' + data.pixelId + '/events', {method: 'POST'}, JSON.stringify({fbc: fbc}));\ndata.gtmOnSuccess();"
+   },
+   {
+    "templateId": "HASH1",
+    "name": "SHA-256 hash",
+    "templateData": "___INFO___\n{\"displayName\": \"SHA-256 hash\", \"type\": \"MACRO\"}\n___SANDBOXED_JS_FOR_SERVER___\nconst sha256Sync = require('sha256Sync');\nreturn data.input ? sha256Sync(data.input, {outputEncoding: 'hex'}) : undefined;"
+   }
+  ],
+  "transformation": [
+   {
+    "transformationId": "45",
+    "name": "Exclude - consent list",
+    "type": "tf_exclude_params",
+    "parameter": [
+     {
+      "type": "LIST",
+      "key": "excludedParamsTable",
+      "list": [
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "excludedParams",
+          "value": "consent_vendors"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "matchingConditionsEnabled",
+      "value": "false"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "allTagsExcept",
+      "value": "true"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "booleanExpressionString"
+     },
+     {
+      "type": "LIST",
+      "key": "affectedTags"
+     },
+     {
+      "type": "LIST",
+      "key": "affectedTagTypes"
+     }
+    ]
+   },
+   {
+    "transformationId": "52",
+    "name": "Exclude - user_data except Google Ads",
+    "type": "tf_exclude_params",
+    "parameter": [
+     {
+      "type": "LIST",
+      "key": "excludedParamsTable",
+      "list": [
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "excludedParams",
+          "value": "user_data"
+         }
+        ]
+       },
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "excludedParams",
+          "value": "user_data_mode"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "matchingConditionsEnabled",
+      "value": "false"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "allTagsExcept",
+      "value": "true"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "booleanExpressionString"
+     },
+     {
+      "type": "LIST",
+      "key": "affectedTags"
+     },
+     {
+      "type": "LIST",
+      "key": "affectedTagTypes",
+      "list": [
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "tagType",
+          "value": "sgtmadsct"
+         },
+         {
+          "type": "LIST",
+          "key": "tagTypeExceptions"
+         }
+        ]
+       },
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "tagType",
+          "value": "sgtmawud"
+         },
+         {
+          "type": "LIST",
+          "key": "tagTypeExceptions"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "transformationId": "55",
+    "name": "Exclude - _fbc except Meta",
+    "type": "tf_exclude_params",
+    "parameter": [
+     {
+      "type": "LIST",
+      "key": "excludedParamsTable",
+      "list": [
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "excludedParams",
+          "value": "_fbc"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "matchingConditionsEnabled",
+      "value": "false"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "allTagsExcept",
+      "value": "true"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "booleanExpressionString"
+     },
+     {
+      "type": "LIST",
+      "key": "affectedTags",
+      "list": [
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TAG_REFERENCE",
+          "key": "tagReference",
+          "value": "Meta CAPI - page view",
+          "isWeakReference": true
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "LIST",
+      "key": "affectedTagTypes"
+     }
+    ]
+   }
+  ]
+ }
+}

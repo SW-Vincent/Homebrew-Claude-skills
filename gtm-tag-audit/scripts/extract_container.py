@@ -414,6 +414,32 @@ def _gtm_param_pairs(v, macros, depth=0, seen=None):
     return out
 
 
+# Personal data sent as plain event parameters or user properties (an e-mail read in a form field and sent as a
+# GA4 user property): not a user-provided data variable, so no enhanced conversions, and in clear unless a
+# variable hashes it. Matched on the parameter's name or the variable's name, and only when a variable fills it.
+PERSONAL = re.compile(r"e-?mail|courriel|\bmail\b|phone|t[ée]l[ée]phone|\btel\b", re.I)
+HASHED = re.compile(r"sha-?256|hash|hach", re.I)
+EXPORT_VAR_KINDS = {"d": "DOM element", "v": "dataLayer", "jsm": "custom JavaScript", "j": "JavaScript variable",
+                    "u": "URL", "k": "cookie", "f": "referrer", "awec": "user-provided data"}
+
+
+def personal_data_signals(row, groups, google):
+    """groups: [(kind, [(name, value, source)])]; adds one user_data signal per personal field found."""
+    for kind, pairs in groups:
+        for name, value, source in pairs:
+            text = "%s %s" % (name, value)
+            if name == "user_data" or "{{" not in str(value) or source == "user-provided data" \
+                    or not PERSONAL.search(text):
+                continue
+            how = ("hashed by the variable, check the format" if HASHED.search(str(value)) else
+                   "in clear (read in the page)" if re.search(r"DOM|^\{\{(Form|Element)", str(value)) or source == "DOM element"
+                   else "in clear unless the page provides it hashed")
+            add_signal(row, "user_data", "sends '%s' as a %s = %s%s, %s; not a user-provided data variable (no "
+                       "enhanced conversions from it)%s" % (
+                           name, kind, value, " (%s)" % source if source else "", how,
+                           "; personal data in GA4 is against Google's terms" if google else ""))
+
+
 def _gtm_macro_closure(v, macros, acc, depth=0):
     """Indexes of the variables a value references, directly or through other variables."""
     if isinstance(v, dict):
@@ -741,6 +767,10 @@ def gtm_client(text, include_infra):
         awec = [_gtm_macro_desc(macros[n], macros) for n in sorted(refs) if macros[n].get("function") == "__awec"]
         if awec:
             add_signal(row, "user_data", "sends %s" % "; ".join(awec))
+        up = _gtm_param_pairs(t.get("vtp_userProperties"), macros)
+        personal_data_signals(row, [("user property", [(n, v, "") for n, v in up]),
+                                    ("parameter", [(n, v, "") for n, v in pairs if (n, v) not in up])],
+                              f in ("__googtag", "__gaawc", "__gaawe"))
         if f == "__awud":
             add_signal(row, "user_data", "Google Ads user-provided data event (enhanced conversions for leads)")
         if f in ("__googtag", "__gaawc", "__gaawe"):
@@ -1043,6 +1073,14 @@ def gtm_export(d, include_infra):
         if awec:
             add_signal(row, "user_data", "sends user-provided data variable " + "; ".join(awec))
         typ = t.get("type")
+
+        def src(v):
+            m = re.match(r"^\{\{(.+)\}\}$", str(v))
+            return EXPORT_VAR_KINDS.get(variables[m.group(1)].get("type"), "") if m and m.group(1) in variables else ""
+        up = _export_pairs([p for p in t.get("parameter", []) if p.get("key") == "userProperties"], variables)
+        personal_data_signals(row, [("user property", [(n, v, src(v)) for n, v in up]),
+                                    ("parameter", [(n, v, src(v)) for n, v in pairs if (n, v) not in up])],
+                              typ in ("googtag", "gaawc", "gaawe"))
         if typ == "awud":
             add_signal(row, "user_data", "Google Ads user-provided data event (enhanced conversions for leads)")
         if typ in ("googtag", "gaawc", "gaawe") and not t.get("paused"):
