@@ -98,6 +98,76 @@ class Extraction(unittest.TestCase):
             self.assertIn(token, read(out))
             self.assertIn("kept in clear", kept.stdout)
 
+    def test_server_export_clients_and_transformations(self):
+        """Clients and transformations of a server container, and the tags each transformation touches."""
+        P = lambda k, v, typ="TEMPLATE": {"type": typ, "key": k, "value": v}
+        rows = lambda key, vals: {"type": "LIST", "key": key, "list": [
+            {"type": "MAP", "map": [P(key2, v) for key2, v in (pair if isinstance(pair, list) else [pair])]}
+            for pair in vals]}
+        ed = lambda vid, name, path: {"variableId": vid, "name": name, "type": "ed",
+                                      "parameter": [P("keyPath", path)]}
+        tag = lambda tid, name, typ, params=(): {"tagId": tid, "name": name, "type": typ, "parameter": list(params),
+                                                  "firingTriggerId": ["10"]}
+        def tf(tid, name, typ, params, all_except, tags=(), types=()):
+            return {"transformationId": tid, "name": name, "type": typ, "parameter": params + [
+                P("matchingConditionsEnabled", "false", "BOOLEAN"), P("allTagsExcept", all_except, "BOOLEAN"),
+                {"type": "TEMPLATE", "key": "booleanExpressionString"},
+                {"type": "LIST", "key": "affectedTags", "list": [
+                    {"type": "MAP", "map": [{"type": "TAG_REFERENCE", "key": "tagReference", "value": n}]} for n in tags]},
+                {"type": "LIST", "key": "affectedTagTypes", "list": [
+                    {"type": "MAP", "map": [P("tagType", ty), {"type": "LIST", "key": "tagTypeExceptions", "list": [
+                        {"type": "MAP", "map": [{"type": "TAG_REFERENCE", "key": "tagReference", "value": n}]}
+                        for n in exc]}]} for ty, exc in types]}]}
+        cv = {"container": {"publicId": "GTM-XXXXXXX", "usageContext": ["SERVER"]},
+              "client": [{"clientId": "1", "name": "GA4", "type": "gaaw_client", "parameter": [
+                  P("activateDefaultPaths", "true", "BOOLEAN"), P("cookieManagement", "server"),
+                  P("cookieName", "FPID"), P("cookieDomain", "auto"), P("cookieMaxAgeInSec", "63072000")]}],
+              "variable": [ed("1", "email", "user_data.email"), ed("2", "update list", "consent_update"),
+                           {"variableId": "3", "name": "hash email", "type": "cvt_1",
+                            "parameter": [P("input", "{{email}}")]}],
+              "trigger": [{"triggerId": "10", "name": "page view", "type": "ALWAYS"},
+                          {"triggerId": "11", "name": "vendor refused", "type": "ALWAYS", "filter": [
+                              {"type": "CONTAINS", "parameter": [P("arg0", "{{update list}}"), P("arg1", "vendor")]}]}],
+              "tag": [tag("1", "Ads conversion", "sgtmadsct"), tag("2", "Ads conversion 2", "sgtmadsct"),
+                      tag("3", "Vendor CAPI", "cvt_9", [P("email", "{{hash email}}")]),
+                      tag("4", "Meta CAPI", "cvt_8")],
+              "transformation": [
+                  tf("50", "user_data except Ads", "tf_exclude_params", [rows("excludedParamsTable", [("excludedParams", "user_data")])],
+                     "true", types=[("sgtmadsct", ["Ads conversion 2"])]),
+                  tf("51", "_fbc for Meta only", "tf_exclude_params", [rows("excludedParamsTable", [("excludedParams", "_fbc")])],
+                     "true", tags=["Meta CAPI"]),
+                  tf("52", "consent lists", "tf_exclude_params", [rows("excludedParamsTable", [("excludedParams", "consent_update")])],
+                     "true"),
+                  tf("53", "page path for Ads", "tf_augment_event",
+                     [rows("augmentEventTable", [[("paramName", "page_location"), ("paramValue", "{{Page Path}}")]])],
+                     "false", tags=["Ads conversion", "Deleted tag"])]}
+        with tempfile.TemporaryDirectory() as tmp:
+            src = write(tmp, "server.json", json.dumps({"exportFormatVersion": 2, "containerVersion": cv}))
+            proc, view = extract(src)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(view["meta"]["usage_context"], ["SERVER"])
+        client = view["clients"][0]
+        self.assertIn("cookie FPID managed by the server", client["summary"])
+        self.assertIn("730 days", client["summary"])
+        tfs = {x["id"]: x for x in view["transformations"]}
+        # all tags except type sgtmadsct, but the exception within that type is touched
+        self.assertEqual(tfs["50"]["touches_tags"], ["2", "3", "4"])
+        self.assertEqual(tfs["51"]["touches_tags"], ["1", "2", "3"])
+        self.assertEqual(tfs["52"]["touches_tags"], ["1", "2", "3", "4"])
+        self.assertEqual(tfs["53"]["touches_tags"], ["1"])
+        self.assertEqual(tfs["53"]["affected_tags_mode"], "only the listed tags")
+        self.assertEqual(tfs["53"]["listed_tags_not_found"], ["Deleted tag"])
+        tags = {t["id"]: t for t in view["tags"]}
+        self.assertTrue(any(x.startswith("50 Exclude parameters: removes user_data") for x in tags["3"]["transformations"]))
+        self.assertFalse(any(x.startswith("50 ") for x in tags["1"].get("transformations", [])))
+        # a tag that reads, through a chain of variables, event data removed for it; a trigger that reads a removed key
+        self.assertTrue(any("tag(s) 3 read event data 'user_data.email'" in c and "transformation 50" in c
+                            for c in view["checks"]), view["checks"])
+        self.assertTrue(any("transformation 52" in c and "vendor refused#11" in c for c in view["checks"]), view["checks"])
+        self.assertIn("Client   : GA4#1", proc.stdout)
+        self.assertIn("Transfo. : _fbc for Meta only#51", proc.stdout)
+        self.assertIn("Deleted tag", proc.stdout)
+
     def test_export_view_says_what_variables_read(self):
         _, export = extract(example("gtm_interface_export_example.json"))
         cookie = [v for v in export["variables"] if v["name"] == "Cookie CMP"][0]

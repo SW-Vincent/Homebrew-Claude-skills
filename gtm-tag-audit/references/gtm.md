@@ -132,8 +132,14 @@ tag gated on an identifier the CMP does not publish is still worth reporting).
   "containerVersion": { "path", "accountId", "containerId", "containerVersionId", "name",
       "container": { "publicId": "GTM-XXXXXXX", "name", "usageContext", ... },
       "tag": [...], "trigger": [...], "variable": [...], "builtInVariable": [...],
-      "customTemplate": [...], "fingerprint", "tagManagerUrl" } }
+      "customTemplate": [...], "fingerprint", "tagManagerUrl",
+      "client": [...], "transformation": [...] } }      # server containers only
 ```
+
+A server container has `usageContext: ["SERVER"]`, triggers of type `ALWAYS` (their conditions
+are in `filter`, often on `{{Client Name}}` and `{{Event Name}}`), server tag types (`sgtmadsct`,
+`sgtmawud`, `sgtmadsremarket`, `sgtmadscl`, `sgtmgaaw`, `cvt_<id>`), and two sections of its own,
+`client` and `transformation` (below).
 
 ### tag
 `tagId` (string), `name`, `type` (e.g. `html`, `googtag`, `gaawe`, `awct`, `gclidw`, `cvt_<id>`),
@@ -175,6 +181,41 @@ List of the custom templates of the container: `templateId`, `name` (readable na
 "Meta Pixel"), `galleryReference` (origin repository), `templateData` (template code, including the
 `___WEB_PERMISSIONS___` section). **This is the most direct way to name the vendor of a
 `cvt_<id>` tag**: `type = cvt_<templateId>` matches the template whose `templateId` is `<id>`.
+
+### client (server containers)
+`clientId`, `name`, `type`, `parameter[]`. A client claims the incoming requests and builds the
+event data the tags read. The GA4 client is `type: "gaaw_client"`: `activateDefaultPaths` (it also
+serves the default gtag.js paths), and `cookieManagement: "server"` with `cookieName` (`FPID`),
+`cookieDomain`, `cookiePath`, `cookieMaxAgeInSec` when the server sets its own client identifier
+cookie. The script prints one `Client` line each and keeps every setting in the view (`clients`).
+
+### transformation (server containers)
+Transformations change the event data each tag receives, between the client and the tags. Three
+types (Google, "Transformations" in the server-side docs): `tf_allow_params` (an allowlist: every
+other parameter is dropped, even values Google tags need), `tf_augment_event` (adds or replaces a
+parameter), `tf_exclude_params` (removes the listed parameters). Default order: Allow, Augment,
+Exclude; a priority changes it. Format seen on two real exports (2026-12-18):
+
+- the parameters: `excludedParamsTable` (rows `excludedParams`), `augmentEventTable` (rows
+  `paramName`, `paramValue`, often a `{{Variable}}`); for an allowlist, read the table in the export
+  (none was seen);
+- the tags concerned: `affectedTags` (rows `tagReference`, the tag's name) and `affectedTagTypes`
+  (rows `tagType`, with `tagTypeExceptions`: tags of that type left out of the row);
+- `allTagsExcept`: `true` means "all tags except the listed ones", `false` "only the listed ones";
+  nothing listed means all tags (Google's default). Read from the field's name and consistent with
+  both real cases (a `user_data` exclusion on all tags except the Google Ads types; a click ID kept
+  for the one vendor tag that uses it);
+- `matchingConditionsEnabled` and `booleanExpressionString`: a condition on the event, off when
+  `false`.
+
+The script prints one `Transfo.` line each (what it does, to which tags, and the tags of the export
+it touches), writes on each tag the transformations that touch it (`transformations` in the view),
+and lists under `Checks` the tags that read, through an event data variable (`ed`, followed through
+other variables), a key a transformation removes for them, and the triggers that read such a key.
+What Google does not document: whether a trigger or a variable evaluated for a tag sees the original
+or the transformed data. Its page says tags read the transformed event data, so a variable read in a
+tag field is probably empty once the key is removed (a finding "to confirm"*); for triggers, check
+in Preview ("Show Original") before saying a consent filter is blind.
 
 ## 4. Correspondence client code / export
 

@@ -120,6 +120,11 @@ matching) or of a vendor consent API. The detail is in each tag's `signals` and 
 list of the view. Always follow them up with `references/server_side_user_data_consent_apis.md`
 (Steps 5 and 6).
 
+For a GTM server container export, `Client` and `Transfo.` lines give the clients (the GA4 client's
+FPID cookie) and the transformations: what each removes, keeps or adds, and which tags it touches.
+They decide what each server tag really receives: read them before judging what a tag sends, and
+`references/gtm.md` section 3 for the format and what Google leaves undocumented.
+
 For GTM, `Gtag set.` and its `Setting` lines give the container's Google tag settings (Consent Mode
 default, data transmission controls, events collected automatically, user-provided data,
 cross-domain, conversions defined in Google Ads): read `references/gtm.md` section 8. The client code
@@ -130,7 +135,8 @@ A fourth line, `Checks`, lists what the script can prove from the container alon
 a regex pattern under a plain-text operator (an event `.*` with the "Use regex matching" box
 unchecked), which never matches; a conversion defined in Google Ads whose domain and page cannot
 match (GTM client code); MTM blockers that last for the page or come too late, identical tags,
-unused triggers and variables (`references/matomo_tag_manager.md` section 8). Report each one with
+unused triggers and variables (`references/matomo_tag_manager.md` section 8); in a GTM server
+container, a tag or trigger that reads event data a transformation removes. Report each one with
 the tags it fires or blocks; most are anomalies, the check says when one depends on intent.
 
 The table shortens long conditions (`…(cut, see --out)`) and JavaScript variables. Judge a condition

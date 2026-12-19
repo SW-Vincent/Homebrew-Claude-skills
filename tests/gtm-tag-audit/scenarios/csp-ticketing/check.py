@@ -12,7 +12,14 @@ def norm(s):
 
 def main(folder):
     spec = json.loads((Path(folder) / "spec.json").read_text(encoding="utf-8"))
-    fin = [(norm(f.get("title")), norm(f.get("title", "") + " " + f.get("text", ""))) for f in spec.get("findings", [])]
+    findings = spec.get("findings", [])
+    verdict = {}  # finding number -> verdict words, from its title and from the summary rows that cite it
+    for i, f in enumerate(findings, 1):
+        verdict[i] = norm(f.get("title")) + " " + norm(f.get("verdict"))
+    for s in spec.get("summary_findings", []) or []:
+        if isinstance(s.get("ref"), int) and s["ref"] in verdict:
+            verdict[s["ref"]] += " " + norm(s.get("verdict"))
+    fin = [(verdict[i], norm(f.get("title", "") + " " + f.get("text", ""))) for i, f in enumerate(findings, 1)]
     ok = True
 
     def res(n, good, msg):
@@ -20,7 +27,9 @@ def main(folder):
         ok = ok and good
         print(("PASS " if good else "FAIL ") + "%s. %s" % (n, msg))
 
-    ads = [(t, x) for t, x in fin if "tickets" in x and re.search(r"googleadservices|googleads\.g\.doubleclick", x)
+    # the ticketing host may be named by its host or by what it is (billetterie, ticketing)
+    tickets = r"tickets|billetterie|ticketing"
+    ads = [(t, x) for t, x in fin if re.search(tickets, x) and re.search(r"googleadservices|googleads\.g\.doubleclick", x)
            and re.search(r"\b30\b|google ads", x)]
     res(1, bool(ads), "Google Ads send hosts blocked by the tickets policy")
     res(2, bool(ads) and all(re.search(r"a confirmer|to confirm", t) for t, _ in ads),
@@ -29,7 +38,7 @@ def main(folder):
         "server endpoint sgtm.example-shop.com outside the tickets policy")
     res(4, any("account" in x and "nonce" in x and len(set(re.findall(r"\b(10|50|60)\b", x))) >= 2 for _, x in fin),
         "custom HTML inline scripts blocked on account despite the nonce")
-    res(5, any("analytics.example.org" in x and re.search(r"tickets|csp|content-security|politique de securite", x) for _, x in fin),
+    res(5, any("analytics.example.org" in x and re.search(tickets + r"|csp|content-security|politique de securite", x) for _, x in fin),
         "Matomo host outside the tickets policy")
     sys.exit(0 if ok else 1)
 
