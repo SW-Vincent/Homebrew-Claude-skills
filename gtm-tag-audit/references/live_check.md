@@ -87,6 +87,12 @@ The steps, for both browsers:
    `gtag/js?id=G-…&cx=c` launched by `analytics.js` (a Universal Analytics property loading its
    connected GA4, `families.md` family 3). When two banner lines lead to the same tool, accept each
    line alone.
+   **Mind where the test browser exits.** A cloud or VPN browser often exits in the United States:
+   a CMP set for European visitors may then show no banner and let every tag run (seen with Didomi:
+   hits sent with no click). Force the country when the CMP allows it (Didomi:
+   `didomiConfig.user.country`, set before its loader), test from a European exit, or say in the
+   limits that the banner was not shown and why;
+   never record "no banner" or "sent before consent" from such a run as a finding.
 2. **Start from a clean state, then test the consent states that matter.** (Playwright: each run
    is already a fresh session.) (Chrome) With the user's agreement, delete the site's cookies and storage, then load a new page (a page still open can
    set cookies again). Cookies set by the server as HttpOnly (first-party ID) cannot be deleted by

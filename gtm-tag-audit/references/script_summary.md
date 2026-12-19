@@ -52,7 +52,10 @@ defined in Google Ads whose domain and page cannot match (GTM client code); MTM 
 the page or come too late, identical tags, unused triggers and variables (`matomo_tag_manager.md`
 section 8); a Matomo module switched on by a tag and never switched off in the container (families.md,
 family 1, "Consent that only switches on"); in a GTM server container, a tag or trigger that reads
-event data a transformation removes, and unused triggers, variables and templates. Report each one with
+event data a transformation removes, and unused triggers, variables and templates; what the Google tags prove
+from their own settings (a page view sent twice by a Google tag and a GA4 `page_view` event, `debug_mode`
+left on, a GA4 purchase without `transaction_id`, a value without currency, a Google Ads conversion reading a
+purchase value with no order ID, several Consent Mode defaults: families.md, families 2, 3 and 6). Report each one with
 the tags it fires or blocks; most are anomalies, the check says when one depends on intent.
 
 ## The table and the view

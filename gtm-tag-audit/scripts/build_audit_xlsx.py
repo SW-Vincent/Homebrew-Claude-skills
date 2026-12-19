@@ -435,8 +435,9 @@ def _build_summary(wb, spec, platforms, L):
     auto = [
         (L["kpi_total"], "=COUNTA(%s)" % RANGE["{ID}"]),
         (L["kpi_active"], "=SUMPRODUCT(--(%s))" % _prefix_test(RANGE["{STATUS}"], act)),
-        (L["kpi_inactive"] + (L["kpi_inactive_partial"] % ", ".join(unknown) if unknown else ""),
-         "=SUMPRODUCT(--(%s))" % _prefix_test(RANGE["{STATUS}"], ina)),
+        (L["kpi_inactive"] + (L["kpi_inactive_partial"] % ", ".join(unknown) if unknown and len(unknown) < len(platforms) else ""),
+         L["inactive_unknown"] if unknown and len(unknown) == len(platforms)
+         else "=SUMPRODUCT(--(%s))" % _prefix_test(RANGE["{STATUS}"], ina)),
         (L["kpi_platforms"], len(platforms)),
     ]
     for label, val in auto:
@@ -478,7 +479,10 @@ def _build_summary(wb, spec, platforms, L):
         r += 1
     ws.cell(row=r, column=1, value=L["total"]).font = BOLD_BODY_FONT
     for col, letter in ((2, "B"), (3, "C"), (4, "D")):
-        c = ws.cell(row=r, column=col, value="=SUM(%s%d:%s%d)" % (letter, first, letter, r - 1) if r > first else 0)
+        val = "=SUM(%s%d:%s%d)" % (letter, first, letter, r - 1) if r > first else 0
+        if col == 4 and unknown and len(unknown) == len(platforms):
+            val = L["inactive_unknown"]          # no platform shows its inactive tags: a 0 would read as "none"
+        c = ws.cell(row=r, column=col, value=val)
         c.font, c.alignment = BOLD_BODY_FONT, CENTER
     if unknown:
         r += 1

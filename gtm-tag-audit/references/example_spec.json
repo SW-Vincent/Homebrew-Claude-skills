@@ -11,19 +11,19 @@
   "summary_findings": [
     {
       "finding": "GTM tag 60 (Display network) can never fire: its blocker covers its own trigger.",
-      "verdict": "To fix",
+      "verdict": "to fix",
       "action": "Negate the consent condition of the blocker.",
       "ref": 1
     },
     {
       "finding": "The Matomo page view is sent twice (two tags on the same trigger).",
-      "verdict": "To fix",
+      "verdict": "to fix",
       "action": "Remove one of the two tags.",
       "ref": 2
     },
     {
       "finding": "The Meta pixel misses the first consented page view.",
-      "verdict": "To fix",
+      "verdict": "to fix",
       "action": "Add a trigger on the CMP consent event, once per page.",
       "ref": 3
     }
