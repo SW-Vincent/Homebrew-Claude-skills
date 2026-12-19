@@ -101,7 +101,8 @@ and Crash Analytics are switched on in the instance, not in the container.
 
 ### Rarer forms
 - The CMP loads the tags itself (tarteaucitron's basic setup, a CMP template that injects scripts):
-  the consent logic is in the CMP's configuration, not in the tag manager; read it there.
+  the consent logic is in the CMP's configuration, not in the tag manager; read it there (`cmp.md`:
+  where it is loaded, its configuration file, tarteaucitron's services and their traps).
 - A consent condition that reads a cookie: it is evaluated when the tag is triggered and may not
   reflect a choice made on the same page.
 
@@ -159,6 +160,12 @@ A `__gas` variable without `__ua` tag, and paused `__ua` tags, are leftovers to 
   say so in the limits.
 - A container kept on the page with no active tag: still a source that loads before consent for
   nothing; keeping or removing it is a "to decide".
+- A third-party platform's own container (ticketing, white-label shop) loaded on every page next to
+  the client's, with its own data layer: a source of its own, out of the client's reach. "To watch";
+  compare duplicated vendors, the consent state they share (Consent Mode is common to the page) and
+  events pushed into the other's data layer; the action goes to the platform.
+- The CMP loaded twice (hard-coded and by a tag) is a duplicate; a vendor script loaded hard-coded and
+  by the CMP after acceptance bypasses consent through its first copy (family 1): `cmp.md` section 1.
 
 ## 4. Server-side: tags that reach Google (or a vendor) instead of the server
 

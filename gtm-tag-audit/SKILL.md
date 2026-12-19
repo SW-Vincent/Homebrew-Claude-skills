@@ -7,11 +7,10 @@ description: Audits tag management containers (Google Tag Manager, Matomo Tag Ma
 
 ## What this skill does
 
-A tag container is unreadable as is: numeric indexes, trigger logic scattered across structures,
-third-party templates whose name says nothing about the vendor. This skill turns it into a usable
-audit: an Excel workbook that says, for each tag, **where the data goes, which data exactly, under
-which conditions (trigger, blocker, scope) and under which consent**, plus a reading of the
-sensitive points that an account manager or a DPO can read without opening the tool.
+A tag container is unreadable as is (numeric indexes, scattered trigger logic, templates whose name
+says nothing). This skill turns it into an Excel workbook that says, for each tag, **where the data
+goes, which data exactly, under which conditions (trigger, blocker, scope) and under which
+consent**, plus the sensitive points, for an account manager or a DPO who does not open the tool.
 
 The reading of the containers is the base. A check on the live site can complete it afterwards
 (`references/live_check.md`); say in the answer which one was done.
@@ -199,11 +198,9 @@ platform, do not merge. State for each one whether blocking goes through a nativ
 tool or through home-made logic re-reading the CMP (more fragile, to flag).
 - **GTM**: Consent Mode signals and tag conditions, detailed in `references/gtm.md` section 7
   (family 2 below).
-- **MTM**: read the `MatomoConfiguration` variable (`requireConsent`, `requireCookieConsent`,
-  `setConsentGiven`, `rememberConsentGiven`; summarised on the script's `Matomo` line) and the tags
-  that drive it. A configuration without a
-  consent requirement does not prove there is no management: the CMP may block the container from
-  loading (asterisk). See `references/matomo_tag_manager.md` section 6.
+- **MTM**: the `MatomoConfiguration` variable (script's `Matomo` line), the tags that drive it and
+  the `_paq` commands of the page; no consent requirement in it proves nothing (the CMP may block the
+  container: asterisk). See `references/matomo_tag_manager.md` section 6.
 - **Tag Commander**: per-tag consent is not in the client code. Write "not determinable from the
   client code*" and say how to settle it. See `references/tag_commander.md` section 6.
 - **The page itself.** Consent (and Google Consent Mode) is very often handled by the CMP, upstream
@@ -212,7 +209,13 @@ tool or through home-made logic re-reading the CMP (more fragile, to flag).
   depend on it whatever their syntax (Didomi's `type="didomi/javascript"`, `tarteaucitron.job.push(...)`,
   a tracker command next to the snippet), CMS modules that load a tag themselves (Drupal `google_tag`,
   `drupalSettings.gtag`; WordPress Site Kit), and the third-party scripts or iframes that load with no
-  gating (maps, videos, chat), on the pages read: the list is not exhaustive.
+  gating (maps, videos, chat), on the pages read: the list is not exhaustive. **A container cited is
+  not a container loaded**: check that the snippet can run (a data layer defined as a plain object just
+  before it makes `push` throw, and the container is never inserted) and which data layer name it
+  really uses (`l=` in its URL). A third-party platform's own container (ticketing, white-label shop)
+  next to the client's is a source of its own: compare vendors, consent state and the shared data
+  layer; the action goes to the platform. **The CMP's own configuration** (wherever it is loaded:
+  page, the site's own scripts, the container) is read with `references/cmp.md`.
 - **Its security policy.** Read the response headers too, on each production host and on the pages
   where conversions fire: a Content-Security-Policy can block the container's destinations whatever
   the container does (Google's Tag Diagnostics alert on security settings points there). Compare
@@ -236,7 +239,8 @@ audit.
 ### 1. "A CMP is in place, so consent is handled": what really blocks each tag?
 A CMP usually only publishes consent variables, events and sometimes Google Consent Mode; the tags
 still have to read them (exception: tarteaucitron in its basic setup loads the tags itself). For
-each tag, find what holds it until consent, and whether it reads what the CMP really publishes.
+each tag, find what holds it until consent, and whether it reads what the CMP really publishes, read
+in the CMP's configuration when it matters (`references/cmp.md`).
 - **On Shopify**, a pixel's declared purposes and the Customer Privacy API decide first (`references/shopify.md`).
 - **Tags with no consent gating**, or gated on a category the banner does not give their vendor (or
   not gated on one it does give): a gap between what the visitor is told and what runs, in either
@@ -294,8 +298,8 @@ searched for the requests it initiated. Then apply three rules.
 - **Scattered tags**: tags loaded from more than one source are a bad practice, same vendor or not
   (worse with the same vendor): nobody sees them all, errors multiply over time, and more people
   reach some tags while fewer reach them all. "To watch", action: one source, the site's tag
-  manager. Not extra sources: the tag manager's snippet, the CMP, the Shopify pixel carrying the tag
-  manager. A vendor absent from the containers but seen on the site is one (say what consent it
+  manager. Not extra sources: the tag manager's snippet, the CMP's own script (the vendor tags its
+  services load are one), the Shopify pixel carrying the tag manager. A vendor absent from the containers but seen on the site is one (say what consent it
   really follows), and so are a GA4 loaded by a Universal Analytics property (connected site tags)
   and a Google tag loaded by a CMS module (compare its ID with the container's). **Two tag managers
   in the page** are two sources, even when one has no active tag: "to watch"; the consent of the one
@@ -483,22 +487,20 @@ the totals appear when the file is opened in Excel.
 ## Step 9. Answer in the chat
 
 Never drop the file alone. Open with the 2 to 4 most important findings in prose (real presence of
-GA4, where the data goes and whether it goes through a server, consent state per tool, anomalies
-such as a first consented page view lost, duplicates across tools). Add one or
-two sentences on **the mode and the source limits** (for example "pre-audit on client code: tag
-names not available, Tag Commander consent not determinable"). Carry the consent asterisk into the
-answer: say that the verdict needs a real test and which one (network requests before and after the
-choice in the banner). It is what a client reads before opening the file.
+GA4, where the data goes and through which server, consent state per tool, anomalies), then one or
+two sentences on **the mode and the source limits** ("pre-audit on client code: tag names not
+available"). Carry the asterisk into the answer: say which real test the verdict needs. It is what a
+client reads before opening the file.
 
 ## Skill files
 
 - References: `gtm.md`, `matomo_tag_manager.md`, `tag_commander.md` (one per platform: sources,
   correspondence, consent); `script_summary.md` (the script's summary lines);
   `server_side_user_data_consent_apis.md` (server-side tagging, user-provided data, vendors' consent
-  modes); `families.md` (detail and rarer forms of the six families); `live_check.md` (verification on
-  the live site); `getting_sources.md` (getting the files, a container loaded from the client's domain,
-  joining a pre-audit and a full audit); `shopify.md`; `csp.md`; `example_spec.json`; `examples/`
-  (anonymised containers, one per format).
+  modes); `families.md` (detail and rarer forms of the six families); `cmp.md` (the CMP's own
+  configuration); `live_check.md` (verification on the live site); `getting_sources.md` (getting the
+  files, a container loaded from the client's domain, joining a pre-audit and a full audit);
+  `shopify.md`; `csp.md`; `example_spec.json`; `examples/` (anonymised containers, one per format).
 - Scripts: `extract_container.py` (detection and resolved extraction), `merge_views.py` (client code and
   export of one version, pre-audit spec carried forward), `read_shopify.py`, `check_csp.py`,
   `live_playwright.py` (live check in headless Chrome from the cloud), `build_audit_xlsx.py` (workbook,

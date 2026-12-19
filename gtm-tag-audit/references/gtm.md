@@ -350,6 +350,12 @@ tag alone that "accept all" and "refuse all" never show.
 domain) can apply its own filters, invisible here. Write "not determinable from the client
 container, server implementation detected*".
 
+### 7.5 The CMP is loaded by the container and sets Consent Mode
+Neither 7.1 nor 7.2: the CMP cannot hold back the container that loads it (Basic impossible), and its
+default arrives after the container has started. Read the container and the CMP script together:
+`cmp.md` section 4. The mapping a CMP template applies is often readable in its constants, in the
+client code's custom template section (`cmp.md` section 2), not only "in the console".
+
 ## 8. Google tag settings and destination tags
 
 Since October 2026, a container can hold **Google tag settings** shared by its destination tags. The

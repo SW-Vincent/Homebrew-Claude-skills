@@ -45,6 +45,9 @@ DOCS = {"Google Analytics 4": GOOGLE_DOC, "Google Ads": GOOGLE_DOC, "Floodlight"
         "Microsoft Clarity": "Microsoft Clarity CSP page (checked 2026-12-17)",
         "LinkedIn Insight Tag": "LinkedIn Insight Tag troubleshooting page, domains not to block (checked 2026-12-17)"}
 # vendors recognised in the code but with no official CSP list: only the hosts read in the code are checked
+# tarteaucitron services that load a Google product (the CMP injects gtag.js itself)
+TAC_GA4 = {"gtag", "gajs", "analytics", "gtagUa"}
+TAC_ADS = {"googleads", "adwordsconversion", "adwordsremarketing", "googleadwordsconversion"}
 NO_DOC = {"connect.facebook.net": "Meta Pixel", "facebook.com/tr": "Meta Pixel", "bat.bing.com": "Microsoft Advertising UET",
           "analytics.tiktok.com": "TikTok Pixel"}
 
@@ -193,7 +196,8 @@ def script_traits(policy):
 
 # --- what the container needs ---------------------------------------------------------------------
 def _type(t):
-    return str(t.get("type") or "").lstrip("_")
+    ty = str(t.get("type") or "").lstrip("_")
+    return "html" if ty == "CustomHtml" else ty      # an MTM custom HTML tag is read like a GTM one
 
 
 def _text(t):
@@ -212,6 +216,17 @@ def needs(view, google_tld):
     for t in active:
         ty, txt, tid = _type(t), _text(t), str(t.get("id"))
         ids = re.findall(r"\b(G-[A-Z0-9]{4,}|AW-\d+|DC-\d+)\b", txt)
+        ids += re.findall(r"\b((?:G|AW|DC)-)\{\{", txt)         # an ID built from a variable: AW-{{constant}}
+        tac = set(re.findall(r"""tarteaucitron\.job\b[^;]{0,60}?\.push\(\s*\\?["'](\w+)""", txt))
+        if tac:                                                   # the CMP loads these vendors itself
+            if tac & TAC_GA4 and any(i.startswith("G-") for i in ids):
+                add("Google Analytics 4", GA4, tid)
+            if tac & TAC_ADS:
+                add("Google Ads", ADS, tid)
+            for svc in sorted(tac - TAC_GA4 - TAC_ADS - {"googletagmanager"}):
+                note = "service %r loaded by tarteaucitron from tag %s: only the hosts read in the code are checked" % (svc, tid)
+                if not any(n["note"] == note for n in notes):
+                    notes.append({"vendor": "tarteaucitron", "note": note})
         if ty in ("gaawe", "gaawc", "ga4", "gaawe_ns") or (ty in ("googtag", "gtag") and any(i.startswith("G-") for i in ids)):
             add("Google Analytics 4", GA4, tid)
         if ty in ("awct", "sp", "gclidw", "awud", "awec", "awcc", "dest_aw", "ads") or \
@@ -241,6 +256,20 @@ def needs(view, google_tld):
                               "the live check shows what else is blocked"})
         # hosts read in the code of custom HTML tags and templates
         perms = (t.get("permissions") or {}).get("inject_script") or []
+        built = [u for u in perms if "*" in urlsplit(_norm(u)).netloc or not urlsplit(_norm(u)).hostname]
+        if ty == "html":
+            h = json.dumps(t.get("params"), ensure_ascii=False)
+            # .src = x + '...' where x is not assigned a literal address in the tag (the Matomo snippet's
+            # var u="https://host/" is read above), or a src made of a GTM variable
+            unresolved = [v for v in re.findall(r"""\.src\s*=\s*([A-Za-z_$][\w$.]*)""", h)
+                          if not re.search(r"\b%s\s*=\s*\\?[\"']((?:https?:)?//)" % re.escape(v.split(".")[0]), h)]
+            # the usual snippets pass the address as an argument of their wrapper ((function(f,b,e,v){...})(...,
+            # 'https://connect.facebook.net/...')): with any literal address in the tag, the host is there to read
+            if (unresolved and not URL_RE.search(h)) or re.search(r"""src\s*=\s*\\?["']\{\{""", h):
+                built.append("a script address built in the code")
+        if built:
+            notes.append({"vendor": "tag " + tid, "note": "loads a script whose address is only known at run time (%s): not "
+                          "checked; the live check shows the host" % ", ".join(built[:3])})
         for u in perms:
             code_hosts.setdefault(("script-src-elem", _norm(u)), set()).add(tid)
         if ty in ("html",):
@@ -266,6 +295,18 @@ def needs(view, google_tld):
             tags = sorted({str(h.get("tag_id")) for h in ep.get("hits", [])} | set(map(str, ep.get("declared_by", []))))
             add("Server-side endpoint " + urlsplit(e).hostname, {d: [e] for d in ("img-src", "connect-src", "frame-src")}, ",".join(tags))
             DOCS["Server-side endpoint " + urlsplit(e).hostname] = GOOGLE_DOC
+    alltxt = json.dumps([view.get("tags"), view.get("variables"), (view.get("meta") or {}).get("matomo_configs")], ensure_ascii=False)
+    if any(k.startswith("Matomo") for k in products):
+        if re.search(r"""alwaysUseSendBeacon\\?["']?\s*[:=]\s*(true|True|1)""", alltxt):
+            notes.append({"vendor": "Matomo", "note": "the configuration sets alwaysUseSendBeacon: hits go through connect-src; "
+                          "img-src is only a fallback (a missing img-src is then minor)"})
+    if (view.get("platform") or "").startswith("Matomo") or "MTM" in (view.get("platform") or ""):
+        notes.append({"vendor": "Matomo Tag Manager", "note": "the container file itself must load: script-src-elem must allow "
+                      "the host serving container_<ID>.js (the instance or cdn.matomo.cloud), read in the page's loader"})
+    if "Google Analytics 4" in products and view.get("server_side"):
+        notes.append({"vendor": "Google Analytics 4", "note": "GA4 hits go to the server endpoint: gtag.js still loads from "
+                      "www.googletagmanager.com, and the GA4 collection hosts matter for the hits sent without the "
+                      "transport (family 4); Google's CSP guide does not say which of them a server setup still needs"})
     tlds = [x.strip().lstrip(".") for x in (google_tld or "").split(",") if x.strip()]
     for p in products.values():
         req = {}
@@ -363,8 +404,11 @@ def check_page(url, policies, view, products, code_hosts, html=None):
                                             detail="the policy does not allow the container snippet: no tag of this container runs"))
             inl = inline_html_tags(view)
             if inl and not tr["inline_allowed"]:
-                why = "a nonce does not cover them: GTM recreates inline scripts without the nonce, even one written in the tag" \
-                    if tr["nonce"] else "'unsafe-inline' or 'strict-dynamic' missing"
+                mtm = "Matomo" in (view.get("platform") or "")
+                why = ("a nonce may not cover them: Matomo Tag Manager inserts them as new scripts, and whether it copies "
+                       "the page's nonce is not documented (confirm in the console)" if mtm else
+                       "a nonce does not cover them: GTM recreates inline scripts without the nonce, even one written in "
+                       "the tag") if tr["nonce"] else "'unsafe-inline' or 'strict-dynamic' missing"
                 res["findings"].append(dict(pre, what="custom HTML tags with an inline script are blocked", tags=inl,
                                             directive=tr["directive"], detail=why))
             jv = js_variables(view)
@@ -415,7 +459,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     view = json.load(open(a.view, encoding="utf-8"))
     products, code_hosts, notes = needs(view, a.google_tld)
-    out = {"products": {k: v["tags"] for k, v in products.items()}, "notes": notes, "pages": []}
+    out = {"products": {k: v["tags"] for k, v in products.items()}, "notes": notes, "pages": [],
+           "code_hosts": sorted({urlsplit(u).hostname for (d, u) in code_hosts if urlsplit(u).hostname})}
     for pg in a.page:
         if len(pg) < 2:
             ap.error("--page needs URL and HEADERS_FILE")
@@ -430,6 +475,9 @@ def main(argv=None):
     if a.out:
         json.dump(out, open(a.out, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     print("Products : " + ("; ".join("%s (tags %s)" % (k, ", ".join(v)) for k, v in out["products"].items()) or "none recognised"))
+    hosts = sorted({urlsplit(u).hostname for (d, u) in code_hosts if urlsplit(u).hostname})
+    print("Checked  : %d products from their documentation; hosts read in the code: %s" % (
+        len(products), ", ".join(hosts) if hosts else "none"))
     for n in notes:
         print("Note     : %s: %s" % (n["vendor"], n["note"]))
     for r in out["pages"]:

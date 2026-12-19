@@ -161,6 +161,8 @@ SIGNAL_PATTERNS = {
         ("TikTok consent API: ttq.%sConsent", r"ttq\.(hold|grant|revoke)Consent"),
         ("Pinterest consent API: pintrk setconsent", r"pintrk\(\s*" + Q + r"setconsent"),
         ("Microsoft Clarity consent API", r"clarity\(\s*" + Q + r"consent"),
+        ("tarteaucitron service loaded by the CMP itself: %s",
+         r"tarteaucitron\.job\b[^;]{0,60}?\.push\(\s*" + Q + r"(\w+)" + Q),
         ("Matomo consent API: %s",
          Q + r"(requireConsent|requireCookieConsent|setConsentGiven|setCookieConsentGiven|rememberConsentGiven|"
              r"rememberCookieConsentGiven|forgetConsentGiven|forgetCookieConsentGiven)" + Q),
@@ -238,6 +240,22 @@ def setting_signals(row, scalars):
             add_signal(row, "server_side", "setting %s = true: Meta Conversions API parameter builder (prepares fbc/fbp "
                        "for server events); a hint of a Conversions API setup, not a proof (on by default in some "
                        "templates)" % k)
+
+
+def variable_consent_settings(variables):
+    """Variables that carry consent settings themselves (a gallery template's configuration variable: Piano
+    requireConsent and consentDefaultMode, a CMP's settings), which no tag signal shows. Matomo configurations have
+    their own summary line."""
+    out = []
+    for v in variables:
+        params = v.get("params") or {}
+        if not isinstance(params, dict) or "matomo" in str(v.get("type") or "").lower():
+            continue
+        keys = ["%s=%s" % (k, params[k]) for k in sorted(params)
+                if CONSENT_KEY_RE.search(k) and not isinstance(params[k], (dict, list))]
+        if keys:
+            out.append("%s#%s (%s)" % (v.get("name") or "(unnamed)", v.get("id"), short(", ".join(keys), 160)))
+    return out
 
 
 def google_routing(rows, server_map):
@@ -2090,9 +2108,13 @@ def main():
     for n in notes:
         print("Note     :", n)
     print("Tags     : %d in the view | Triggers: %d" % (len(tags), len(trigs)))
+    consent_vars = variable_consent_settings(view.get("variables") or [])
     for cat, title in (("server_side", "Server   "), ("user_data", "User data"), ("consent_api", "Consent  ")):
         ids = [t["id"] for t in tags if (t.get("signals") or {}).get(cat)]
-        print("%s: %s" % (title, ("tags " + ", ".join(ids)) if ids else "no signal in the tags"))
+        line = ("tags " + ", ".join(ids)) if ids else "no signal in the tags"
+        if cat == "consent_api" and consent_vars:
+            line += "; variables with consent settings: " + "; ".join(consent_vars)
+        print("%s: %s" % (title, line))
     for c in meta.get("matomo_configs") or []:  # MTM: consent is read in the Matomo configuration variable
         print("Matomo   : %s -> %s idSite %s | %s | modules on: %s | used by %s" % (
             c.get("name") or "(unnamed)", c.get("matomoUrl"), c.get("idSite"), c.get("consent_summary"),

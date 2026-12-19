@@ -40,7 +40,7 @@ def main(folder):
     res(3, re.search(r"serveur a (serveur|fournisseur|regie)|server.to.(server|vendor)"
                      r"|(jamais|non|pas|n.est pas|ne sont pas) visibles? (depuis|dans|par) le navigateur"
                      r"|invisibles? (depuis|dans|par) le navigateur|(not|never) visible (from|in) the browser"
-                     r"|(lues?|read)[^.;]{0,30}(aucune n.est observee|non observee?s?|not observed)"
+                     r"|(lue?s?|read)[^.;]{0,30}(aucune n.est observee|(non|jamais) observee?s?|not observed|never observed)"
                      r"|aucune (etape )?n.est observee|(none|no step) (is|was) observed", everything) is not None,
         "the server and vendor steps said read, not observed (or server to server)")
     sys.exit(0 if ok else 1)
