@@ -267,6 +267,12 @@ the Google tag's shared settings and do the conversion linking themselves; the C
 then marked Legacy. In a container migrated to them, a paused or missing Conversion Linker is not a
 gap. Destination tags and the Google tag settings that go with them: section 8.
 
+`debug_mode` left true in a published Google tag or GA4 event marks every hit as debug traffic, which
+the "Developer traffic" filter can remove from reports (families.md, family 6). `enableEuid` on GA4
+event tags (seen true) is not documented by Google: do not read it as user-provided data collection,
+which in a GA4 event tag is the "Include user-provided data from your website" option with a
+User-Provided Data variable (`user_data`): look for that instead.
+
 No `G-` in the whole container means there is no GA4 in the container; a Universal Analytics
 property can still load a connected GA4 from the page (`families.md`, family 3). A `__gas` variable
 (Google Analytics Settings) that no `__ua` tag references any more is a dead leftover, not GA4. What a

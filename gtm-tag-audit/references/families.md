@@ -105,6 +105,8 @@ and Crash Analytics are switched on in the instance, not in the container.
   where it is loaded, its configuration file, tarteaucitron's services and their traps).
 - A consent condition that reads a cookie: it is evaluated when the tag is triggered and may not
   reflect a choice made on the same page.
+- A tag set to fire once per page with two triggers (page load, then the CMP's choice): after the
+  first, the second never fires, so a consent given on that page is never acted on there.
 
 ## 2. Google Consent Mode: Advanced or Basic, was the question asked?
 
@@ -123,6 +125,18 @@ purpose, in the tag's parameters or in the template code. Read it and check each
 the CMP really publishes, and fits the type's purpose. A type tied to an identifier the CMP does not
 publish (or to nothing) stays denied whatever the visitor chooses: name the tags that depend on it
 (GA4, Clarity, Google Ads features...).
+
+### Rarer forms
+- **Several defaults on one page**: two tags of the container, or two containers, set a Consent Mode
+  default. The state is shared by the page, so the one that applies depends on order and regions (the
+  script flags several defaults in one container and prints the values a custom HTML default sets).
+  Say which values each sets; the first hits' `gcs` settles it.
+- **The update and the Google tag on the same event**, with no priority or tag sequencing: the Google
+  tag can fire with the default state. Compare their triggers and priorities.
+- **Reading `gcs`** (live check): `G1` then one digit for `ad_storage` and one for
+  `analytics_storage`, 1 granted and 0 denied (`G100` both denied, `G111` both granted, `G110` ads
+  granted and analytics denied). Google does not document this format: say so when a verdict rests on
+  it, and confirm with `gcd` and the requests that follow.
 
 ### Other vendors' consent modes
 Microsoft Advertising (UET consent mode), Meta (`fbq('consent', ...)`, Limited Data Use), Piano
@@ -158,6 +172,11 @@ A `__gas` variable without `__ua` tag, and paused `__ua` tags, are leftovers to 
   CMS module (Drupal `google_tag`: `drupalSettings.gtag.tagId`; WordPress Site Kit): same ID as the
   container's, a duplicate; another ID, a scattered source. A pre-audit without the page misses it:
   say so in the limits.
+- **A page view sent twice**: a Google tag that sends its own page view (no `send_page_view: false`)
+  and a GA4 event tag sending `page_view` to the same ID on the same page load (the script flags it);
+  on a single-page application, a custom HTML tag sending a page view on `gtm.historyChange` while the
+  tool already counts those navigations (the Google tag's enhanced measurement with history events,
+  a Meta Pixel template with `disablePushState` false). A duplicate, "to fix".
 - A container kept on the page with no active tag: still a source that loads before consent for
   nothing; keeping or removing it is a "to decide".
 - A third-party platform's own container (ticketing, white-label shop) loaded on every page next to
@@ -251,6 +270,22 @@ frequent event (a click on a `no-track` class) that silences an event tag for th
 page, and a blocker on a click or a later event attached to a tag fired on the page view, which
 never stops it. The usual intent is a per-event exclusion: recommend a condition on the firing
 trigger instead.
+
+### Settings left from testing, purchases that cannot be counted right
+- `debug_mode` true in a published Google tag or GA4 event tag: all its hits are marked as debug
+  traffic (DebugView), which the "Developer traffic" data filter can remove from reports. `ANOMALY`.
+- A purchase that cannot be deduplicated or valued: a GA4 `purchase` without `transaction_id`, a value
+  sent without `currency`, a Google Ads conversion reading a purchase value with no order ID (the
+  script flags these when the tag sets its own parameters; with ecommerce data read from the data layer
+  or a settings variable, check the page's push). A reloaded confirmation page then counts twice.
+  `ANOMALY` when the container proves it, "to confirm" when the value comes from the page.
+
+### A JavaScript variable that classifies URLs
+A Custom JavaScript variable (MTM `CustomJsFunction`) that turns URLs into page groups tests its
+expressions in order and returns the first that matches: read the order (a broad pattern placed
+before a narrow one swallows it) and the escapes (in a JavaScript string, `"\a"` is just `a`, so
+`"\.php"` written as `".php"` matches any character). Check a few real URLs against it by hand; the
+result feeds every report built on those groups.
 
 ### Conditions that look impossible
 A condition on a variable that reads the page (JavaScript, DOM element, cookie) depends on the site:

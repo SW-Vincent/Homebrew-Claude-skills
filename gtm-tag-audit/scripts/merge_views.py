@@ -178,8 +178,7 @@ def carry_spec(spec, merged):
         name = t.get("name")
         if name and str(row.get("name", "")).startswith(UNNAMED):
             old = row["name"]
-            row["name"] = name
-            row["notes"] = ((row.get("notes") or "") + (" | " if row.get("notes") else "") + w["pre"] + old).strip()
+            row["name"] = name          # the pre-audit's label stays in merged.json (changes), not in the client's notes
             changes.append({"id": tid, "change": "name", "from": old, "to": name})
         if t.get("status") == "paused" and "export" in t.get("sources", []):
             changes.append({"id": tid, "change": "paused tag now readable", "todo": "decode its parameters (Step 3)"})

@@ -151,6 +151,8 @@ SIGNAL_PATTERNS = {
     ],
     "consent_api": [
         ("Google Consent Mode: gtag consent %s", r"gtag\(\s*" + Q + r"consent" + Q + r"\s*,\s*" + Q + r"(default|update)"),
+        ("Google Consent Mode default values: %s", r"gtag\(\s*" + Q + r"consent" + Q + r"\s*,\s*" + Q + r"default" + Q
+         + r"\s*,\s*\{([^}]{1,400})\}"),
         ("Microsoft UET consent mode: uetq consent %s",
          r"uetq\.push\(\s*" + Q + r"consent" + Q + r"\s*,\s*" + Q + r"(default|update)"),
         ("Meta consent API: fbq consent %s", r"fbq\(\s*" + Q + r"consent" + Q + r"\s*,\s*" + Q + r"(revoke|grant)"),
@@ -591,6 +593,102 @@ def _and_conditions(e):
     return [e]
 
 
+PAGE_LOAD_RE = re.compile(r"gtm\.(js|dom|load|init|init_consent)\b|All Pages|Toutes les pages|Initiali[sz]ation|Page View|"
+                          r"Consent Initiali[sz]ation|DOM Ready|Window Loaded|2147479553|2147479573|2147479572", re.I)
+
+
+def _ga_id(v):
+    m = re.search(r"\b(G-[A-Z0-9]{4,})\b", str(v or ""))
+    return m.group(1) if m else None
+
+
+def template_permissions(p):
+    """A client-code template's permissions as the view shows them: the URLs it may inject, the globals it may read,
+    write or call (dataLayer, a vendor's queue), and the others in short."""
+    out = {"inject_script": (p.get("inject_script") or {}).get("urls")}
+    keys = (p.get("access_globals") or {}).get("keys") or []
+    if keys:
+        out["access_globals"] = ["%s (%s)" % (k.get("key"), "".join(c for c, f in (("r", "read"), ("w", "write"),
+                                                                                    ("x", "execute")) if k.get(f)) or "-")
+                                 for k in keys if isinstance(k, dict)]
+    for name, val in p.items():
+        if name not in ("inject_script", "access_globals"):
+            out[name] = short(json.dumps(val, ensure_ascii=False), 200)
+    return out
+
+
+def _settings_table(v):
+    """A GA4 settings table (configSettingsTable, eventSettingsTable...) as {parameter: value}, from the client code
+    form '[list,[map,parameter,x,parameterValue,y],...]' or the export form (a JSON list of MAPs)."""
+    out = {}
+    if isinstance(v, str) and v.lstrip().startswith("[{"):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            pass
+    if isinstance(v, list):
+        for m in v:
+            kv = {x.get("key"): x.get("value") for x in (m.get("map") or []) if isinstance(x, dict)} if isinstance(m, dict) else {}
+            if kv.get("parameter"):
+                out[str(kv["parameter"])] = str(kv.get("parameterValue"))
+        return out
+    txt = str(v or "")  # values can hold brackets ({{JS:...[m11]}}) and the table can be cut: split on the rows
+    for chunk in re.split(r"\],\s*\[map,", txt):
+        m = re.search(r"parameter,([^,\]]+),parameterValue,(.*)", chunk, re.S)
+        if m:
+            out[m.group(1)] = re.sub(r"\]+$", "", m.group(2))
+    return out
+
+
+def google_tag_checks(rows):
+    """What the GA4 and Google Ads tags prove from their own settings (families 3 and 6): a page view sent twice, debug
+    mode left on, a purchase or a valued conversion that cannot be deduplicated, several Consent Mode defaults."""
+    out = []
+    active = [r for r in rows if str(r.get("status") or "active").startswith("active") and not r.get("infrastructure")]
+    def typ(r):
+        return str(r.get("type") or "").lstrip("_")
+    def fires(r):
+        return json.dumps(r.get("firing"), ensure_ascii=False)
+    def loads(r):
+        return bool(PAGE_LOAD_RE.search(fires(r)))
+    def table(r):
+        p = r.get("params") or {}
+        t = {}
+        for k in ("configSettingsTable", "eventSettingsTable", "eventParameters", "fieldsToSet"):
+            t.update(_settings_table(p.get(k)))
+        return t
+    gtags = [r for r in active if typ(r) == "googtag" and _ga_id((r.get("params") or {}).get("tagId"))
+             and str(table(r).get("send_page_view", "")).lower() != "false"]
+    for ev in [r for r in active if typ(r) == "gaawe" and str((r.get("params") or {}).get("eventName")) == "page_view"]:
+        mid = _ga_id((ev.get("params") or {}).get("measurementIdOverride") or (ev.get("params") or {}).get("measurementId"))
+        for g in gtags:
+            if mid and mid == _ga_id(g["params"].get("tagId")) and (fires(g) == fires(ev) or (loads(g) and loads(ev))):
+                out.append("page view sent twice to %s: Google tag %s already sends one (send_page_view not set to false) "
+                           "and GA4 event tag %s sends page_view on the same page load" % (mid, g["id"], ev["id"]))
+    for r in active:
+        if typ(r) in ("googtag", "gaawe") and str(table(r).get("debug_mode", "")).lower() in ("true", "1"):
+            out.append("debug_mode left on in tag %s: all its hits are marked as debug traffic (DebugView), which the "
+                       "'Developer traffic' data filter can remove from reports" % r["id"])
+        p = r.get("params") or {}
+        if typ(r) == "gaawe" and str(p.get("eventName")) == "purchase" and str(p.get("sendEcommerceData")).lower() != "true" \
+                and not p.get("eventSettingsVariable") and "transaction_id" not in table(r):
+            out.append("GA4 purchase in tag %s without transaction_id: repeated purchases (a reloaded confirmation page) "
+                       "are not deduplicated" % r["id"])
+        if typ(r) == "gaawe" and "value" in table(r) and "currency" not in table(r) \
+                and str(p.get("sendEcommerceData")).lower() != "true" and not p.get("eventSettingsVariable"):
+            out.append("GA4 event %s sends a value without currency: Google needs the currency to count the value" % r["id"])
+        if typ(r) == "awct" and p.get("conversionValue") not in (None, "", "0") and not p.get("orderId") \
+                and re.search(r"purchase|order|transaction|revenue|checkout|commande|achat", str(p.get("conversionValue")), re.I):
+            out.append("Google Ads conversion %s reads a purchase value but has no order ID: repeated conversions "
+                       "are not deduplicated" % r["id"])
+    defaults = [r["id"] for r in active if any("consent default" in x for x in
+                                                ((r.get("signals") or {}).get("consent_api") or []))]
+    if len(defaults) > 1:
+        out.append("several Consent Mode defaults in the container (tags %s): the consent state is shared by the page, "
+                   "so which one applies depends on their order and regions; check the first hits' gcs" % ", ".join(defaults))
+    return out
+
+
 def conversion_rule_checks(settings):
     """Conversions defined in Google Ads whose URL conditions cannot hold together. Google Ads adds a domain
     condition (^https?://<domain>) fixed when the conversion event is created; if the page the user entered is
@@ -814,13 +912,13 @@ def gtm_client(text, include_infra):
     for row in out_tags:
         p = perms.get(row["type"])
         if p:
-            row["permissions"] = {"inject_script": (p.get("inject_script") or {}).get("urls")}
+            row["permissions"] = template_permissions(p)
     notes = ["Client code: tag, trigger and variable names are not in the file. The tag_id is the ID shown in the GTM interface.",
              "%d GTM infrastructure tags (listeners, trigger groups) %s." %
              (infra, "included" if include_infra else "excluded from the view")]
     unused = [u for u in sorted(set(listeners) | set(groups)) if u not in referenced]
     if unused:
-        notes.append("Listeners and trigger groups that no tag uses (leftovers, they still run on the page): %s."
+        notes.append("Listeners and trigger groups that no tag uses (leftovers): %s."
                      % "; ".join("%s %s" % ("trigger group" if u in groups else listeners[u], u) for u in unused))
     if groups:
         notes.append("Trigger groups are resolved in the conditions as [trigger group ID: all of (member) + "
@@ -837,6 +935,7 @@ def gtm_client(text, include_infra):
                           "; blocks tags " + ", ".join(sorted(u["blocks"])) if u["blocks"] else "")
               for k, u in sorted(suspect.items())]
     checks += conversion_rule_checks(settings)
+    checks += google_tag_checks(out_tags)
     variables = [{"id": "m%d" % i, "type": m.get("function"), "reads": _gtm_macro_desc(m, macros),
                   **({"code": _gtm_render(m.get("vtp_javascript"), macros)} if m.get("function") == "__jsm" else {}),
                   **({"params": {k[4:]: _gtm_render(v, macros) for k, v in sorted(m.items()) if k.startswith("vtp_")}}
@@ -1316,6 +1415,7 @@ def gtm_export(d, include_infra):
     transformations, tf_notes = server_transformations(cv, tags)
     checks += transformation_checks(cv, transformations, variables)
     checks += unused_export_elements(cv, transformations)
+    checks += google_tag_checks(tags)
     c = cv.get("container", {})
     meta = {"container_public_id": c.get("publicId"), "container_name": c.get("name"),
             "usage_context": c.get("usageContext"), "_clients": clients, "_transformations": transformations,

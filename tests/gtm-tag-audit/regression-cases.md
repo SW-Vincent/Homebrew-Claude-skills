@@ -136,3 +136,13 @@ its folder name here.
 37. A container cited in the page is not proven loaded (a data layer defined as a plain object before the
     snippet stopped the container, real pre-audit 2026-12-17); a third-party platform's own container next
     to the client's is a source of its own, with the action going to the platform. Read by a reader.
+38. What the Google tags prove from their own settings: a page view sent twice (Google tag without
+    `send_page_view: false` and a GA4 `page_view` event to the same ID on page load), `debug_mode` left on, a GA4
+    purchase without `transaction_id`, a value without currency, a Google Ads conversion reading a purchase value
+    with no order ID, several Consent Mode defaults (real pre-audits of 2026-12-16 and 17, anonymised). The
+    settings tables are read in both forms (client code, export), values with brackets or cut included. Unit
+    tests; scenario `purchase-completeness`.
+39. Totals that are not known are not zero: when every platform's inactive tags are unknown (client code
+    only), the KPI and the by-platform total say "unknown" (real MTM pre-audit, 2026-12-17). Unit test.
+40. A carried-over pre-audit description is not repeated in the notes of the full audit (the name change stays
+    in `changes`); the full audit follows the user's current language. Unit test; `pre-audit-to-full-audit`.

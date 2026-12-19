@@ -389,7 +389,7 @@ class Extraction(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             proc, view = extract(write(tmp, "gtm.js", js))
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(len(view["checks"]), 1, view["checks"])
+        self.assertEqual(len([c for c in view["checks"] if c.startswith("regex pattern")]), 1, view["checks"])
         self.assertIn("{{event}} = .*", view["checks"][0])
         self.assertIn("blocks tags 5", view["checks"][0])
         self.assertIn("Checks   : 1 to look at", proc.stdout)
@@ -401,9 +401,10 @@ class Extraction(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             proc, view = extract(write(tmp, "export.json", json.dumps(d)))
             proc0, view0 = extract(example("gtm_interface_export_example.json"))
-        self.assertEqual(view0["checks"], [])
-        self.assertEqual(len(view["checks"]), 1, view["checks"])
-        self.assertIn("#5: {{_event}} EQUALS .*; blocks tags 40", view["checks"][0])
+        regex = lambda v: [c for c in v["checks"] if c.startswith("regex pattern")]
+        self.assertEqual(regex(view0), [])
+        self.assertEqual(len(regex(view)), 1, view["checks"])
+        self.assertIn("#5: {{_event}} EQUALS .*; blocks tags 40", regex(view)[0])
 
     def test_trigger_groups_and_listeners_are_resolved(self):
         # group 1_9 = page view + CMP consent event; listener 1_4 used by a tag, listener 1_7 and group 1_8 unused
@@ -678,6 +679,18 @@ class Workbook(unittest.TestCase):
         self.assertTrue(any(isinstance(v, str) and "(excluding MTM: unknown)" in v for v in values))
         self.assertTrue(any(isinstance(v, str) and v.startswith("Active tags by destination") for v in values))
 
+    def test_inactive_unknown_for_every_platform(self):
+        """Real MTM pre-audit (2026-12-17): with only client code, the inactive total and the KPI said 0."""
+        self.spec["inactive_unknown"] = sorted({t["platform"].split(" #")[0] for t in self.spec["tags"]})
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        ws = openpyxl.load_workbook(self.out)["Summary"]
+        rows = [[c.value for c in row] for row in ws.iter_rows()]
+        kpi = [r for r in rows if isinstance(r[0], str) and r[0].startswith("Number of inactive tags")][0]
+        self.assertEqual(kpi[1], "unknown")
+        self.assertNotIn("excluding", kpi[0])
+        total = [r for r in rows if r[0] == "Total"][0]
+        self.assertEqual(total[3], "unknown")
+
     def test_live_test_column_groups_must_cover_the_columns(self):
         self.spec["live_test"] = {"columns": ["Server", "Meta", "LinkedIn"],
                                   "column_groups": [{"label": "Sent by the server", "span": 2}, {"label": "Browser tags", "span": 1}],
@@ -814,14 +827,17 @@ class TestMergeViews(unittest.TestCase):
         new, changes, reread = merge_views.carry_spec(spec, merge_views.merge(self.gc, self.ge))
         rows = {t["id"]: t for t in new["tags"] if t["platform"] == "GTM"}
         self.assertEqual(rows["30"]["name"], "Google Ads - Purchase conversion")
-        self.assertIn("Pre-audit description: (unnamed) Google Ads", rows["30"]["notes"])
+        # the pre-audit's label stays in the change list (merged.json), not in the client's notes (2026-12-17)
+        self.assertNotIn("Pre-audit description", rows["30"]["notes"])
+        self.assertIn({"id": "30", "change": "name", "from": "(unnamed) Google Ads - Purchase conversion",
+                       "to": "Google Ads - Purchase conversion"}, changes)
         self.assertEqual(rows["70"]["status"], "Inactive (paused)")
         self.assertEqual(rows["60"]["category"], "To classify")
         self.assertIn("To classify", new["categories"])
         export_rows = [s for s in new["sources"] if s["source"] == "Interface export"]
         self.assertEqual(len(export_rows), 1)
         self.assertEqual(export_rows[0]["generated"], "2026-01-15")  # exportTime of the export, not today
-        self.assertIn(" | Pre-audit description: ", rows["30"]["notes"])
+        self.assertNotIn("Pre-audit description", json.dumps(new))
         self.assertIn(9, [x["finding"] for x in reread])
         self.assertNotIn("80", rows)  # infrastructure tags never enter the Tags sheet
         with tempfile.TemporaryDirectory() as tmp:  # the carried spec still builds
@@ -1138,6 +1154,54 @@ class TestMtmExtraction(unittest.TestCase):
         off = html(12, "<script>_paq.push(['HeatmapSessionRecording::disable']);</script>")
         proc, view = self.run_mtm(mtm_container([mtm_tag(10, [1]), on, off], triggers, []))
         self.assertNotIn("switched on", "\n".join(view["checks"]))
+
+    def test_google_tag_checks(self):
+        """Real pre-audits (2026-12-16 and 17, anonymised): a page view sent twice (Google tag without
+        send_page_view false and a GA4 page_view event), debug_mode left on, a purchase without transaction_id, a
+        purchase value without order ID, two Consent Mode defaults."""
+        import extract_container as ec
+        load = [{"if": ["{{event}} = gtm.js"], "unless": []}]
+        rows = [
+            {"id": "6", "type": "__googtag", "status": "active", "firing": load,
+             "params": {"tagId": "G-XXXXXXXXXX", "configSettingsTable": "[list,[map,parameter,debug_mode,parameterValue,true]]"}},
+            {"id": "9", "type": "__gaawe", "status": "active", "firing": load,
+             "params": {"eventName": "page_view", "measurementIdOverride": "{{constant:G-XXXXXXXXXX}}"}},
+            {"id": "12", "type": "__gaawe", "status": "active", "firing": [{"if": ["{{event}} = purchase"]}],
+             "params": {"eventName": "purchase", "sendEcommerceData": "False", "measurementIdOverride": "G-XXXXXXXXXX",
+                        "eventSettingsTable": "[list,[map,parameter,value,parameterValue,{{dataLayer:ecommerce.value}}]]"}},
+            {"id": "13", "type": "__awct", "status": "active", "firing": [{"if": ["{{event}} = purchase"]}],
+             "params": {"conversionValue": "{{dataLayer:ecommerce.purchase.revenue}}", "conversionId": "1"}},
+            {"id": "14", "type": "__awct", "status": "active", "firing": [{"if": ["{{event}} = add_to_cart"]}],
+             "params": {"conversionValue": "{{dataLayer:cart.total}}", "conversionId": "1"}},
+            {"id": "20", "type": "__html", "status": "active", "signals": {"consent_api": ["Google Consent Mode: gtag consent default"]}},
+            {"id": "21", "type": "__html", "status": "active", "signals": {"consent_api": ["Google Consent Mode: gtag consent default"]}},
+        ]
+        out = "\n".join(ec.google_tag_checks(rows))
+        self.assertIn("page view sent twice to G-XXXXXXXXXX: Google tag 6", out)
+        self.assertIn("GA4 event tag 9", out)
+        self.assertIn("debug_mode left on in tag 6", out)
+        self.assertIn("GA4 purchase in tag 12 without transaction_id", out)
+        self.assertIn("GA4 event 12 sends a value without currency", out)
+        self.assertIn("Google Ads conversion 13 reads a purchase value but has no order ID", out)
+        self.assertNotIn("conversion 14", out)
+        self.assertIn("several Consent Mode defaults in the container (tags 20, 21)", out)
+        export_form = json.dumps([{"type": "MAP", "map": [{"type": "TEMPLATE", "key": "parameter", "value": "debug_mode"},
+                                                          {"type": "TEMPLATE", "key": "parameterValue", "value": "true"}]}])
+        self.assertEqual(ec._settings_table(export_form), {"debug_mode": "true"})
+        cut = "[list,[map,parameter,item_name,parameterValue,{{JS:x[m11]}}],[map,parameter,value,parameterValue,{{J\u2026"
+        self.assertEqual(set(ec._settings_table(cut)), {"item_name", "value"})
+        rows[0]["params"]["configSettingsTable"] = "[list,[map,parameter,send_page_view,parameterValue,false]]"
+        self.assertNotIn("page view sent twice", "\n".join(ec.google_tag_checks(rows)))
+        perms = ec.template_permissions({"inject_script": {"urls": ["https://cdn.example.org/*"]},
+                                         "access_globals": {"keys": [{"key": "dataLayer", "read": True, "write": True,
+                                                                      "execute": False}]},
+                                         "send_pixel": {"urls": ["https://px.example.org/"]}})
+        self.assertEqual(perms["access_globals"], ["dataLayer (rw)"])
+        self.assertEqual(perms["inject_script"], ["https://cdn.example.org/*"])
+        self.assertIn("px.example.org", perms["send_pixel"])
+        sig = ec.scan_signals("gtag('consent', 'default', {'ad_storage': 'granted', 'analytics_storage': 'granted'});")
+        self.assertIn("Google Consent Mode default values: 'ad_storage': 'granted', 'analytics_storage': 'granted'",
+                      sig["consent_api"])
 
     def test_consent_settings_in_variables_and_cmp_services(self):
         """A gallery template's configuration variable that sets consent (Piano requireConsent, default mode) shows
