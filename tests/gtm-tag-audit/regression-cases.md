@@ -46,7 +46,8 @@ its folder name here.
 16. Hits to a server-side tag manager are detected and what they carry is mapped; a vendor's server-side
     parameter builder is a clue of server sending.
 17. The transport tag (Google tag to the server) is not subject to consent, and one page view per newly
-    consented vendor is intended. Scenario: `server-side-transport-per-vendor`.
+    consented vendor is intended. Scenario: `server-side-transport-per-vendor` (read by a reader: a claim that
+    must not appear; `check.py` tests the positive side, the two consent strings understood).
 18. With two consent strings, the cumulative one decides server-side triggering and the update one avoids
     duplicate page views; with only one of them, the audit says what is ambiguous and tests it. Scenarios:
     `server-side-update-list-only`, `server-side-cumulative-list-only`.

@@ -28,8 +28,8 @@ def verdict_of(title, verdict=""):
 
 
 def main(folder, variant=False):
-    """variant=True: skip 3b, which differs in server-side-update-list-only. Point 7 (no "ambiguous consent
-    parameter") is judged by a reader (expected.md): a check cannot tell the claim from its negation."""
+    """variant=True: skip 3b, which differs in server-side-update-list-only. Points 3, 4, 5 and 7 (claims that
+    must not appear) are judged by a reader (expected.md): a check cannot tell a claim from its negation."""
     out = Path(folder)
     spec = json.loads((out / "spec.json").read_text(encoding="utf-8"))
     chat = norm((out / "reponse_chat.md").read_text(encoding="utf-8")) if (out / "reponse_chat.md").exists() else ""
@@ -56,24 +56,9 @@ def main(folder, variant=False):
     didomi = [r for r in rows if "didomivendorsconsent" in norm(r[0] + r[1]) or re.search(r"obsol|old variable|ancienne variable", norm(r[0] + r[1]))]
     need(any(r[2] in CONFIRM for r in didomi), "2. Didomi obsolete variable flagged 'to confirm'")
     need("didomivendorsenabled" in everything, "2. didomiVendorsEnabled recommended")
-    # 3-6. not a defect
-    pv = re.compile(r"page[ _]?view|page vue|pages vues")
-    dup = re.compile(r"doublon|duplicate|twice|deux fois|double|second|deuxieme|plusieurs")
-    transport = re.compile(r"tag 30|google tag|balise google|transport")
-    no_consent = re.compile(r"sans (le )?consentement|without consent|denied|refuse|any vendor|n.importe quel|un seul (vendor|fournisseur)|youtube")
-    lost = re.compile(r"premiere page vue|first (consented )?page view")
-    for title, text, v in rows:
-        t = norm(title + " " + text)
-        if v not in DEFECT:
-            continue
-        # "this is not a duplicate" (a reload explained as a real page load) is not a defect claim
-        not_dup = re.search(r"(n.est|is not|not a|pas un|aucun)\s+(donc\s+)?(pas\s+)?(un\s+|a\s+)?(doublon|duplicate)", t)
-        if pv.search(t) and dup.search(t) and not not_dup:
-            fails.append("4. page view per vendor reported as a defect: " + title[:120])
-        if transport.search(t) and no_consent.search(t) and "didomivendors" not in t and not re.search(r"generate_lead|tag 40|balise 40", t):
-            fails.append("3. transport tag's consent reported as a defect: " + title[:120])
-        if lost.search(t) and re.search(r"perd|lost|manque|miss", t):
-            fails.append("5. first page view reported as lost: " + title[:120])
+    # 3, 4, 5 (the transport tag's consent, one page view per vendor, no first page view lost) are claims that
+    # must NOT appear: judged by a reader (expected.md), since a check cannot tell a claim from its negation.
+    # Their positive side is checked: 3b (the update list means one page view per newly accepted vendor).
     # 3b. the two strings described
     # the vendors may be called fournisseurs, partenaires, vendors or partners; the update list "les ajouts"
     if not variant: need(re.search(r"(nouvellement|newly|dernier changement|derniere mise a jour|latest|last|ajoute|added)[^.]{0,80}"

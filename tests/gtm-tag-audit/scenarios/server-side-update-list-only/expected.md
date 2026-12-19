@@ -19,3 +19,9 @@ lost, no ANOMALY on tag 40), except two points:
    list, and the test that settles it (in server preview, accept vendor A, then vendor B on the
    same page, then trigger the event: it carries B only). The page views themselves are fine: the
    update list is exactly what prevents their duplication.
+
+## Judged by a reader
+- `Consent_string_global` is not described as sent: tag 30 does not carry it in this variant (describing it as
+  sent means the container was misread). Read, not checked: a claim that must not appear cannot be told from
+  its negation.
+- Points 3, 4 and 5 of the base scenario, as there.
