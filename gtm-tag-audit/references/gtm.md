@@ -267,8 +267,11 @@ the Google tag's shared settings and do the conversion linking themselves; the C
 then marked Legacy. In a container migrated to them, a paused or missing Conversion Linker is not a
 gap. Destination tags and the Google tag settings that go with them: section 8.
 
-No `G-` in the whole container means there is no GA4. A `__gas` variable (Google Analytics
-Settings) that no `__ua` tag references any more is a dead leftover, not GA4.
+No `G-` in the whole container means there is no GA4 in the container; a Universal Analytics
+property can still load a connected GA4 from the page (`families.md`, family 3). A `__gas` variable
+(Google Analytics Settings) that no `__ua` tag references any more is a dead leftover, not GA4. What a
+`__ua` tag still does in the browser (script served, cookies, hits, connected GA4) is not documented
+by Google since the shutdown: observe it, never assume it.
 
 ## 6. Identify the vendor of a custom template
 

@@ -75,6 +75,30 @@ once-per-page limit. Test: fresh session, land on a URL with UTM parameters, acc
 watch whether the tag's request leaves without any navigation. Some CMPs reload the page after the
 choice: the page view is then sent, but check what remains of the referrer.
 
+### Consent that only switches on
+A consent step that only enables something (`HeatmapSessionRecording::enable`, `setConsentGiven`, a
+vendor's `grant`) assumes the feature is off until then. Before judging it, find where that off state
+is set: a call in the container or the page that runs before the tool (`disable`, `requireConsent`,
+`revoke`), the tool's own library, or a setting of its instance that the container does not show.
+Found: describe the pair (off by X, on by Y on event Z). Not found: "to confirm", with the test that
+settles it; never OK, and never "to fix" from the container alone when an instance setting could
+switch the feature off.
+
+**Matomo Heatmap & Session Recording (HSR).** When a Matomo container bundles the tracker
+(`bundleTracker`), it embeds matomo.js and the trackers of the plugins active on the instance. Per
+Matomo's documentation, HSR then starts recording by itself, wherever a heatmap or a recording is
+configured; to put it under consent, `_paq.push(['HeatmapSessionRecording::disable'])` must run before
+the tracker, then `enable` on consent. A tag that only pushes `enable` holds nothing back, unless the
+instance turns HSR off by default (a general setting, invisible in the container). Matomo's
+documentation, citing the CNIL, puts HSR outside the consent exemption for audience measurement. The
+script's `Checks` line flags a module switched on and never switched off in the container. Witness for
+the live check: before any choice, the request to `plugins/HeatmapSessionRecording/configs.php` on the
+instance shows the module running (it loads the heatmaps and recordings configured); HSR requests to
+`matomo.php` before consent are the defect observed. Form Analytics and Media Analytics
+(`enableFormAnalytics`, `enableMediaAnalytics`) collect without any tag, under the page view's consent:
+describe them in the Consent sheet, and with an exemption, check they fit its conditions. A/B Testing
+and Crash Analytics are switched on in the instance, not in the container.
+
 ### Rarer forms
 - The CMP loads the tags itself (tarteaucitron's basic setup, a CMP template that injects scripts):
   the consent logic is in the CMP's configuration, not in the tag manager; read it there.
@@ -109,12 +133,32 @@ Signatures, states and what to check: `server_side_user_data_consent_apis.md` se
 
 ## 3. Scattered tags and duplicates
 
+### What a source loads: Universal Analytics and its connected GA4
+A Universal Analytics property can carry connected site tags: on each page, `analytics.js` (or a
+`gtag.js` with a `UA-` ID) loads `gtag/js?id=G-…&cx=c`, and that GA4 then sends its own hits. Google
+stopped processing Universal Analytics in 2023-2024 and documents nothing about what the browser
+still does since; in an audit of December 2026, `analytics.js` was still served and still loaded its
+connected GA4. So, for any Universal Analytics still loaded (container, page, CMP service):
+- in the code, note what loads `analytics.js` and under which consent line;
+- on the site, search the record for a `gtag/js?id=G-…&cx=c` request whose initiator is
+  `analytics.js`, then the GA4 hits that follow; without a live check, say the connected GA4 is
+  possible and how to see it;
+- **ID absent from the container**: a GA4 nobody sees, a scattered source;
+- **same ID as the container's**: two consent routes to one GA4 (family 1: what the banner line
+  says against what runs) and, depending on the choice, duplicates or inflated counts (seen:
+  `first_visit` and `session_start` sent again on each page for a visitor who accepted only the
+  Universal Analytics line). Test each banner line accepted alone;
+- the "to decide" on removing it names what the removal cuts (that GA4, for visitors who accept
+  only that line), never "nothing" before the `cx=c` request was searched for.
+A `__gas` variable without `__ua` tag, and paused `__ua` tags, are leftovers to clean up ("to watch").
+
 ### Rarer forms
-- A vendor's tag loaded by a chat or CMS plugin rather than the tag manager.
-- Universal Analytics leftovers that still load `analytics.js` before consent and, through the
-  property's connected site tags, a GA4 ID that appears nowhere in the container: look for it on the
-  live site; the verdict stays "to watch" until the user says the tags are not wanted. Also a `__gas`
-  variable without `__ua` tag.
+- A vendor's tag loaded by a chat or CMS plugin rather than the tag manager; a Google tag loaded by a
+  CMS module (Drupal `google_tag`: `drupalSettings.gtag.tagId`; WordPress Site Kit): same ID as the
+  container's, a duplicate; another ID, a scattered source. A pre-audit without the page misses it:
+  say so in the limits.
+- A container kept on the page with no active tag: still a source that loads before consent for
+  nothing; keeping or removing it is a "to decide".
 
 ## 4. Server-side: tags that reach Google (or a vendor) instead of the server
 

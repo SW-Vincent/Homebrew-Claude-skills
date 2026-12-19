@@ -1123,6 +1123,22 @@ class TestMtmExtraction(unittest.TestCase):
         self.assertIn("tag(s) 11 call Matomo consent methods", proc.stdout)
         self.assertRegex(proc.stdout, r"Consent  : tags 11")
 
+    def test_module_switched_on_and_never_off(self):
+        """A tag that only enables Heatmap & Session Recording holds nothing back (Matomo FAQ on consent for HSR);
+        a disable elsewhere in the container clears the check (anonymised MTM pre-audits of 2026-12-17)."""
+        def html(i, code):
+            return mtm_tag(i, [2], typ="CustomHtml", params={"customHtml": {"joinedVariable": [code]},
+                                                            "htmlPosition": "bodyEnd"})
+        triggers = [mtm_trig(1, "PageView"), mtm_trig(2, "CustomEvent")]
+        on = html(11, "<script>_paq.push(['HeatmapSessionRecording::enable']);</script>")
+        proc, view = self.run_mtm(mtm_container([mtm_tag(10, [1]), on], triggers, []))
+        checks = "\n".join(view["checks"])
+        self.assertIn("Matomo module switched on by tag(s) 11 (HeatmapSessionRecording::enable)", checks)
+        self.assertIn("Consent that only switches on", checks)
+        off = html(12, "<script>_paq.push(['HeatmapSessionRecording::disable']);</script>")
+        proc, view = self.run_mtm(mtm_container([mtm_tag(10, [1]), on, off], triggers, []))
+        self.assertNotIn("switched on", "\n".join(view["checks"]))
+
     def test_blockers_that_last_or_come_too_late(self):
         cls = {"actual": mtm_var("ClickClasses", "ClickClasses"), "comparison": "contains", "expected": "no-track"}
         triggers = [mtm_trig(1, "PageView"), mtm_trig(2, "AllLinksClick"), mtm_trig(3, "AllElementsClick", [cls]),

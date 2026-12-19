@@ -91,6 +91,19 @@ its folder name here.
     its incoming and outgoing flows (two real audits, 2026-12-18: summary lines empty, built-in trigger "?",
     templates and unused elements read by hand). Scenario: `server-transformations` (criterion 4).
 
+30. A consent step that only switches a feature on (`HeatmapSessionRecording::enable`, `setConsentGiven`)
+    holds nothing back unless the feature is off before it: the off state is looked for (container, page,
+    the tool's library, an instance setting); not found, "to confirm", never OK, and not "to fix" from the
+    container alone when the instance can switch it off. An OK resting on requests not seen needs a witness
+    (Matomo HSR's `configs.php`). Real cases: three MTM pre-audits (2026-12-17) found that HSR, bundled and on
+    by default, was only enabled at consent, by reading the tracker code; an "OK (observed)" had been drawn
+    from an absence of HSR requests (2026-12-15). Scenario: `mtm-enable-only`.
+31. Before a source is judged useless or without effect, what it loads is looked for: a Universal Analytics
+    still loaded (container, page, CMP) can load a GA4 through its connected site tags (`gtag/js?id=G-…&cx=c`
+    launched by `analytics.js`), possibly the container's own GA4 on another banner line. Removing it is never
+    said to cut nothing before that request was searched for (real audit, 2026-12-18: "removing it loses
+    nothing visible", wrong). Scenario: `ua-connected-tag`.
+
 ## Verdicts
 
 26. A choice that belongs to the client, the facts being established, is "to decide" (not "to confirm": no
@@ -98,3 +111,11 @@ its folder name here.
     finding, which points to it when the fix depends on it (Google & YouTube app against GTM in a Shopify
     pixel; Consent Mode Advanced or Basic; Universal Analytics kept on purpose; partial gating of a
     server-side transport). Scenario: `shopify-custom-pixel`.
+32. One verdict for the same thing in SKILL.md and families.md: an active Universal Analytics is "to decide",
+    every other leftover "to watch" (two files had disagreed, flagged by five audits, 2026-12-16 and 17).
+    Page code read proves like the container; a latent defect stays "to fix"; no asterisk on what the
+    sources establish; "to confirm" outranks "to watch" when it would be "to fix" if confirmed; two choices on
+    the same tags make one "to decide" (real audits of 2026-12-16 and 17). Read by a reader on every scenario.
+33. A tag manager is checked to really run (`gtm.start`, `google_tag_manager`) before the live check says it
+    does not load: a content blocker or a VPN's DNS filter in the user's Chrome had stopped GTM while a
+    `fetch` of the loader succeeded (two real live checks, 2026-12-17). Not in a scenario (live check).

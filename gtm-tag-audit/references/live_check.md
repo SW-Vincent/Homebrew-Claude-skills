@@ -77,6 +77,16 @@ The steps, for both browsers:
    tool may refuse to return text that looks like a query string or a cookie: return names and
    short flags only, and for a long output write it into a full-screen overlay in the page and
    read it with the page-text tool.
+   **Check that each tag manager really runs** before concluding it does not load or sends nothing:
+   `gtm.start` in the dataLayer and `window.google_tag_manager` for GTM, `window.MatomoTagManager`
+   for MTM, `window.tC` for Tag Commander. A content blocker or a VPN's DNS filter in the test browser
+   stops the loader or the vendors' requests (`ERR_NAME_NOT_RESOLVED`, `ERR_BLOCKED_BY_CLIENT`) while
+   a `fetch` of the same file still succeeds: that proves nothing. Seen twice in the user's own
+   Chrome: say it in the limits and test from another browser or Playwright.
+   **Look at what each source loads**: the initiator of every library request, in particular a
+   `gtag/js?id=G-…&cx=c` launched by `analytics.js` (a Universal Analytics property loading its
+   connected GA4, `families.md` family 3). When two banner lines lead to the same tool, accept each
+   line alone.
 2. **Start from a clean state, then test the consent states that matter.** (Playwright: each run
    is already a fresh session.) (Chrome) With the user's agreement, delete the site's cookies and storage, then load a new page (a page still open can
    set cookies again). Cookies set by the server as HttpOnly (first-party ID) cannot be deleted by
