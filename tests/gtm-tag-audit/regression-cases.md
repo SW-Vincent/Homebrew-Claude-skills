@@ -119,3 +119,20 @@ its folder name here.
 33. A tag manager is checked to really run (`gtm.start`, `google_tag_manager`) before the live check says it
     does not load: a content blocker or a VPN's DNS filter in the user's Chrome had stopped GTM while a
     `fetch` of the loader succeeded (two real live checks, 2026-12-17). Not in a scenario (live check).
+34. The CMP is read in its own configuration wherever it is loaded (page, the site's own scripts, the
+    container): categories and labels, each vendor's category, published values, event timing, Consent
+    Mode. tarteaucitron's traps: with `dataLayer: true`, no `tac_consent_update` after "Deny all"; a service
+    pushed without its ID does nothing; a vendor hard-coded and loaded by the CMP bypasses consent through
+    its first copy (real pre-audits of 2026-12-16 and 17, found by reading the CMP's code). Scenario:
+    `tarteaucitron-traps`.
+35. Consent signals the script used to miss: tarteaucitron services declared in a custom HTML tag (GA4,
+    Google Ads and Meta loaded by the CMP from GTM, real pre-audit 2026-12-17), and consent settings carried
+    by a variable (a gallery template's configuration: Piano `requireConsent`, default mode). Unit tests.
+36. `check_csp.py` says what it checked and what it could not: products loaded by tarteaucitron services, a
+    Google tag whose ID is built from a variable, MTM custom HTML (inline scripts, hosts), a script address
+    only known at run time (not the usual snippets, whose address is a literal argument), the MTM container
+    file, Matomo hits sent with `alwaysUseSendBeacon`, GA4 hits sent to a server endpoint (real pre-audits of
+    2026-12-17: "Products: none recognised" read as "nothing to check"). Unit tests; `csp-ticketing`.
+37. A container cited in the page is not proven loaded (a data layer defined as a plain object before the
+    snippet stopped the container, real pre-audit 2026-12-17); a third-party platform's own container next
+    to the client's is a source of its own, with the action going to the platform. Read by a reader.

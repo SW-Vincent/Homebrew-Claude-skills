@@ -1139,6 +1139,22 @@ class TestMtmExtraction(unittest.TestCase):
         proc, view = self.run_mtm(mtm_container([mtm_tag(10, [1]), on, off], triggers, []))
         self.assertNotIn("switched on", "\n".join(view["checks"]))
 
+    def test_consent_settings_in_variables_and_cmp_services(self):
+        """A gallery template's configuration variable that sets consent (Piano requireConsent, default mode) shows
+        in the Consent line; a tag declaring tarteaucitron services gets a consent signal (real pre-audits of
+        2026-12-17, anonymised)."""
+        import extract_container as ec
+        out = ec.variable_consent_settings([
+            {"id": "12", "name": "Piano - config", "type": "cvt_123", "params": {"requireConsent": "v2",
+                                                                              "consentDefaultMode": "essential",
+                                                                              "site": "123"}},
+            {"id": "13", "name": "DL - page", "type": "v", "params": {"name": "page_type"}},
+            {"id": "14", "name": "configMtm", "type": "MatomoConfiguration", "params": {"requireConsent": True}}])
+        self.assertEqual(out, ["Piano - config#12 (consentDefaultMode=essential, requireConsent=v2)"])
+        sig = ec.scan_signals("(tarteaucitron.job = tarteaucitron.job || []).push('gtag'); tarteaucitron.job.push(\"googleads\")")
+        self.assertEqual(sig["consent_api"], ["tarteaucitron service loaded by the CMP itself: gtag",
+                                              "tarteaucitron service loaded by the CMP itself: googleads"])
+
     def test_blockers_that_last_or_come_too_late(self):
         cls = {"actual": mtm_var("ClickClasses", "ClickClasses"), "comparison": "contains", "expected": "no-track"}
         triggers = [mtm_trig(1, "PageView"), mtm_trig(2, "AllLinksClick"), mtm_trig(3, "AllElementsClick", [cls]),
@@ -1281,6 +1297,39 @@ class TestScriptFixes(unittest.TestCase):
         self.assertIn("siteId=111", a)
         macros = [{"function": "__cvt_7", "vtp_siteId": "111"}]
         self.assertEqual(ec._gtm_render(["macro", 0], macros), "{{template-variable cvt_7(siteId=111) [m0]}}")
+
+    def test_csp_products_loaded_by_the_cmp_or_built_at_run_time(self):
+        """Real pre-audits of 2026-12-17 (anonymised): GA4, Google Ads and Meta loaded by tarteaucitron services
+        declared in a custom HTML tag; a Google tag whose ID is AW-{{constant}}; a script address built in the code;
+        MTM custom HTML and alwaysUseSendBeacon."""
+        import check_csp as c
+        tac = {"id": "9", "type": "html", "params": {"html": "<script>tarteaucitron.user.gtagUa = 'G-XXXXXXXXXX';"
+               "(tarteaucitron.job = tarteaucitron.job || []).push('gtag'); tarteaucitron.job.push('googleads');"
+               "tarteaucitron.job.push('facebookpixel');</script>"}}
+        ads = {"id": "4", "type": "googtag", "params": {"tagId": "AW-{{Constant - Ads ID}}"}}
+        built = {"id": "5", "type": "html", "params": {"html": "<script>var s=document.createElement('script');"
+                 "s.src = cfg.cdn + '/sdk.js';document.head.appendChild(s);</script>"}}
+        products, _, notes = c.needs({"tags": [tac, ads, built]}, "fr")
+        self.assertEqual(products["Google Analytics 4"]["tags"], ["9"])
+        self.assertEqual(sorted(products["Google Ads"]["tags"]), ["4", "9"])
+        text = json.dumps(notes)
+        self.assertIn("'facebookpixel' loaded by tarteaucitron from tag 9", text)
+        self.assertIn("tag 5", text)
+        self.assertIn("only known at run time", text)
+        mtm_html = {"id": "7", "type": "CustomHtml", "params": {"customHtml": {"joinedVariable": [
+            "<script>var _paq = window._paq || []; _paq.push(['trackEvent','a','b']);</script>"]}}}
+        mtm = {"platform": "Matomo Tag Manager", "tags": [mtm_html, {"id": "8", "type": "Matomo", "params": {
+            "matomoConfig": {"matomoUrl": "https://analytics.example.org/", "alwaysUseSendBeacon": True},
+            "html": "var u='//analytics.example.org/'; u+'matomo.php'"}}]}
+        products, hosts, notes = c.needs(mtm, "")
+        text = json.dumps(notes)
+        self.assertIn("alwaysUseSendBeacon", text)
+        self.assertIn("container_<ID>.js", text)
+        self.assertEqual(c.inline_html_tags(mtm), ["7"])
+        pols = c.read_policies("HTTP/2 200\ncontent-security-policy: script-src 'nonce-abc' https://analytics.example.org\n")
+        res = c.check_page(self.page if hasattr(self, "page") else "https://www.example-shop.com/", pols, mtm, products, hosts)
+        inline = [f for f in res["findings"] if f["what"].startswith("custom HTML")]
+        self.assertTrue(inline and "Matomo Tag Manager inserts them" in inline[0]["detail"])
 
     def test_csp_page_not_read_and_endpoint_without_protocol(self):
         import check_csp as c

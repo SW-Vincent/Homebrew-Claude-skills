@@ -146,6 +146,11 @@ event Y". The script's `Matomo` line gives it for each configuration variable (`
 `meta.matomo_configs` of the view), with the tracker modules turned on and the tags that use it; a
 `CustomHtml` tag that calls Matomo consent methods is listed on the `Consent` line.
 
+**The page drives Matomo too.** `_paq` commands around the snippet (`requireConsent`, HSR disabled
+then enabled by a script the CMP activates) change the verdict as much as the container; an MTM
+container loaded hard-coded and deferred (`requestIdleCallback`) outside the banner follows no
+consent: `cmp.md` section 5.
+
 **Tracker modules.** A configuration with `bundleTracker` embeds matomo.js and the trackers of the
 plugins active on the instance: Heatmap & Session Recording starts by itself and needs
 `HeatmapSessionRecording::disable` before the tracker to wait for consent (an `enable` alone holds

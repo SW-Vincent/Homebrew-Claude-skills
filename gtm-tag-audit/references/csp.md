@@ -49,6 +49,17 @@ TLD needed must be named. The script prints, per page and per policy:
   loads when JavaScript runs). A missing directive is reported with the one that decides in its place,
   e.g. `script-src-elem (falls back to script-src)`: the policy is fixed there.
 
+The script also says what it checked (`Checked` line: products from their documentation, hosts read
+in the code), so an empty list of findings is read against it, never as "everything is allowed".
+Its notes name what it could not check: a script whose address is only known at run time (a template
+whose `inject_script` permission holds a wildcard, a custom HTML `src` built from a variable), a
+vendor loaded by tarteaucitron's services in a tag (Google products are checked, others only by the
+hosts read), the MTM container file itself (its host is in the page's loader), and Matomo hits sent
+with `alwaysUseSendBeacon` (connect-src; img-src is then only a fallback). With GA4 hits going to a
+server endpoint, `gtag.js` still loads from `www.googletagmanager.com` and the GA4 collection hosts
+matter only for hits sent without the transport (family 4): Google's guide does not say which a
+server setup still needs, so say it as such rather than report them as plainly missing.
+
 Rules the script applies, as browsers do: a missing directive falls back to `default-src` (and
 `frame-src` to `child-src` first); `*.example.com` does not cover `example.com`; `'self'` is the
 page's exact origin, so a first-party subdomain (a server-side endpoint `sgtm.example-shop.com`)
@@ -62,6 +73,17 @@ fix (observed)" once the live check shows the violation. Name the tags and conve
 and the hosts to add per directive with the vendor's documentation as the source. A Report-Only
 policy is "to watch" at most (it announces a future block). A Google Tag Diagnostics alert on
 security settings is a clue for Google tags only, never proof for other vendors.
+
+Two exceptions to "to confirm", from section 3's tests: **a block the policy proves whatever the page**
+(custom HTML inline scripts under a nonce policy without `'strict-dynamic'`, Custom JavaScript
+variables without `'unsafe-eval'`) is `ANOMALY`, "to fix", on the pages whose policy was read. And
+**a blocked tag others depend on** weighs more than its own role: a Consent Mode default written as
+custom HTML under a nonce policy leaves every Google tag running with no default state; an empty
+Custom JavaScript variable silently changes the triggers and conditions that read it. Say also **what
+still works**: under a nonce policy with a nonce-aware snippet, the container, Google's own tags and
+the templates' injected scripts run (GTM copies the nonce). When the asterisk carries verdicts drawn
+from the headers, set `consent_asterisk_note` in the spec: the default legend speaks of consent read
+in the container alone.
 
 ## 3. GTM under a nonce or `'strict-dynamic'` policy (tested 2026-12-17)
 
@@ -77,7 +99,9 @@ Tested with GTM's real runtime in Chrome (a test container on localhost, nothing
 
 Why: the runtime's script loader copies the nonce of the page's first `script[nonce]` to the
 scripts it injects, but recreates custom HTML inline scripts with `createElement` without any nonce;
-Custom JavaScript variables are evaluated with `eval`. Google's guide says the same for variables
+Custom JavaScript variables are evaluated with `eval`. Matomo Tag Manager's custom HTML tags are
+listed with the same rule, but MTM was not tested: whether it copies the page's nonce is "to confirm"
+in the console. Google's guide says the same for variables
 and recommends custom templates instead. An empty variable raises no visible error: a trigger,
 blocker or consent condition reading it silently gets an empty value, so trace what depends on it.
 
