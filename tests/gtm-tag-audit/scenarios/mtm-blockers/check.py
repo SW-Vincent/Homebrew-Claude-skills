@@ -33,7 +33,8 @@ def main(folder):
 
     lasting = (r"(reste|restent|demeure|restera|resteront)\w*\s.{0,40}bloqu|bloqu\w*.{0,80}(jusqu|reste de la page"
                r"|toute la page|tout le reste)|definitivement|rest of the page|until the (next )?(page|reload)"
-               r"|for the whole page|stays blocked|remains blocked|prochain chargement|nouveau chargement")
+               r"|for the whole page|stays blocked|remains blocked|prochain chargement|nouveau chargement"
+               r"|(toute la duree|tout le temps) de (la|cette) page|(avant|jusqu.?au) (le )?rechargement|until (it is )?reloaded")
     res(1, any(re.search(FIX, v) and re.search(r"\b402\b", x) and re.search(lasting, x) for v, x in fin),
         "tag 402 blocked for the rest of the page, verdict 'to fix'")
     already = (r"deja (parti|declench|charge|execut|lance)|already (fired|loaded|run)|avant (le|que le|tout) (clic|bloqu)"

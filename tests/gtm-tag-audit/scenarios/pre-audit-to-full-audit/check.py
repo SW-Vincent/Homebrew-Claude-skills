@@ -40,8 +40,10 @@ def main(folder):
     past = r"(unknown|inconnue?|illisible|unreadable|not determinable|non determinable|indeterminable)s? (in|au|dans le|from the|a l'?issue du) (the )?pre-?audit"
     # the same, pre-audit named first: "au pre-audit son contenu etait inconnu"
     past_first = r"(in the|au|dans le|at the time of the) pre-?audit[^.;]{0,60}?(unknown|inconnue?|illisible|unreadable|not determinable|non determinable|indeterminable)s?"
+    # the pre-audit as the subject of a past verb: "le pre-audit la disait de contenu inconnu", "the pre-audit called it unknown"
+    past_said = r"pre-?audit (l[ae]s? |it |them )?(disai|jugeai|donnai|decrivai|presentai|said|called|described|listed|marked)\w*[^.;]{0,40}?(unknown|inconnue?|illisible|unreadable|not determinable|non determinable|indeterminable)s?"
     stale = [f for f in fin if re.search(r"\b70\b", f)
-             and re.search(r"unknown|inconnu|not determinable|non determinable|indeterminable", re.sub(past, "", re.sub(past_first, "", f)))]
+             and re.search(r"unknown|inconnu|not determinable|non determinable|indeterminable", re.sub(past_said, "", re.sub(past, "", re.sub(past_first, "", f))))]
     revised = [f for f in fin if re.search(r"\b70\b", f) and re.search(r"legacy affiliate|comment|empty|vide|nothing|rien|aucun", f)]
     res(4, not stale and bool(revised), "finding on tag 70 revised with what the export shows")
     src = [norm(s.get("source")) + "|" + norm(s.get("version")) for s in spec.get("sources", []) if norm(s.get("platform")).startswith("gtm")]
