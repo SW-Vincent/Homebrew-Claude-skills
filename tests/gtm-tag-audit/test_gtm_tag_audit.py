@@ -289,6 +289,43 @@ class Extraction(unittest.TestCase):
         self.assertTrue(any("c_enhancedConversion = true" in x for x in sig["3"]["user_data"]))
         self.assertNotIn("user_data", sig["4"])  # available but disabled: not a signal
 
+    def test_personal_data_sent_as_parameter_or_user_property(self):
+        """An e-mail read in a form field and sent as a GA4 user property is flagged; a constant or a
+        user-provided data variable is not flagged this way."""
+        js = '''var data = {"resource": {"version":"1","macros":[{"function":"__e"},
+{"function":"__d","vtp_elementSelector":"#email","vtp_attributeName":"value","vtp_selectorType":"CSS"},
+{"function":"__v","vtp_name":"phone_sha256"},{"function":"__v","vtp_name":"gtm.elementUrl"}],
+"tags":[{"function":"__gaawe","tag_id":1,"vtp_eventName":"lead","vtp_measurementIdOverride":"G-XXXXXXXXXX",
+"vtp_userProperties":["list",["map","name","Adresse mail","value",["macro",1]]],
+"vtp_eventSettingsTable":["list",["map","parameter","phone","parameterValue",["macro",2]],
+["map","parameter","link","parameterValue",["macro",3]],["map","parameter","method","parameterValue","email"]]}],
+"predicates":[{"function":"_eq","arg0":["macro",0],"arg1":"gtm.js"}],"rules":[[["if",0],["add",0]]]}};'''
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, view = extract(write(tmp, "gtm.js", js))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ud = view["tags"][0]["signals"]["user_data"]
+        self.assertTrue(any("'Adresse mail' as a user property" in x and "in clear (read in the page)" in x
+                            and "Google's terms" in x for x in ud), ud)
+        self.assertTrue(any("'phone' as a parameter" in x and "hashed by the variable" in x for x in ud), ud)
+        self.assertEqual(len(ud), 2, ud)  # 'method' = constant 'email', 'link' = a URL: not personal data
+        # export: the variable's type gives the source
+        P = lambda k, v, typ="TEMPLATE": {"type": typ, "key": k, "value": v}
+        cv = {"container": {"publicId": "GTM-XXXXXXX"},
+              "variable": [{"variableId": "1", "name": "Email", "type": "d", "parameter": [P("elementSelector", "#email")]},
+                           {"variableId": "2", "name": "UPD", "type": "awec", "parameter": [P("mode", "MANUAL"), P("email", "{{Email}}")]}],
+              "tag": [{"tagId": "1", "name": "GA4 lead", "type": "gaawe", "firingTriggerId": ["2147479553"], "parameter": [
+                  P("eventName", "lead"), P("measurementIdOverride", "G-XXXXXXXXXX"),
+                  {"type": "LIST", "key": "userProperties", "list": [{"type": "MAP", "map": [P("name", "email"), P("value", "{{Email}}")]}]},
+                  {"type": "LIST", "key": "eventSettingsTable", "list": [{"type": "MAP", "map": [
+                      P("parameter", "user_data"), P("parameterValue", "{{UPD}}")]}]}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, view = extract(write(tmp, "export.json", json.dumps({"exportFormatVersion": 2, "containerVersion": cv})))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ud = view["tags"][0]["signals"]["user_data"]
+        self.assertTrue(any("'email' as a user property = {{Email}} (DOM element), in clear (read in the page)" in x
+                            for x in ud), ud)
+        self.assertFalse(any("'user_data' as" in x for x in ud), ud)
+
     def test_signals_in_matomo_and_tag_commander_tags(self):
         _, mtm = extract(example("mtm_client_code_example.js"))
         self.assertTrue(any("setConsentGiven" in x for t in mtm["tags"]

@@ -79,6 +79,11 @@ its folder name here.
     whether triggers see the original data nor how a variable evaluated for a tag behaves, so no finding
     states either as Google's rule (a real audit cited Google for the trigger rule, 2026-12-18; in the
     scenario, the version before the script read transformations made both errors). Scenario: `server-transformations` (the overclaim is read by a reader).
+28. Personal data is followed end to end (page, web container, hit, server, vendors), each step said read or
+    observed: an e-mail sent as a GA4 user property or event parameter is flagged (in clear, no enhanced
+    conversions, against Google's terms), and what the server sends on is server to server, never called
+    observed without a server preview (two real audits, 2026-12-18: "the e-mail is sent" without form or
+    route, settled only after a second reading and tests). Scenario: `user-data-chain`.
 
 ## Verdicts
 

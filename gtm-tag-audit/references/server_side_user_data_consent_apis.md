@@ -125,7 +125,28 @@ or browser to server endpoint). Points of attention:
   Consent Mode. Check that the container or the CMP sets it (SKILL.md, Step 6, family 2), and say it is not visible when
   it is not;
 - a disabled setting is information too: "enhanced conversions not enabled on the 17 conversion tags"
-  is a useful line for the account manager.
+  is a useful line for the account manager;
+- personal data sent as a plain event parameter or user property (an e-mail read in a form field and sent
+  as a GA4 user property) is not user-provided data: no enhanced conversions come from it, it travels in
+  clear, and personal data in GA4 is against Google's terms. The script flags it under `User data`
+  ("sends '...' as a user property").
+
+**Follow each piece of user data end to end.** "The e-mail is sent" is not a finding: two real audits
+needed a second reading and tests to establish its form and route. For each flow (usually the e-mail of a
+form), write one line per step, and say at each step whether it was **read** (code, container, export) or
+**observed** (live check, server preview):
+
+| Step | What to establish | Where |
+|---|---|---|
+| 1. The page | what the site provides: key and form (`email` in clear, or a 64-hex SHA-256 value), and when (on submit, on the confirmation page) | page code, live dataLayer |
+| 2. The web container | how it is read: user-provided data variable (`awec`: mode, field), event parameter or user property (variable DOM, dataLayer, JavaScript), custom code | view: `User data` lines, `event_parameters` |
+| 3. The hit | where it goes (vendor, or server endpoint) and in which form (a GA4 user property travels as `up.<name>`, an event parameter as `ep.<name>`) | view `server_side`; the request in a live check |
+| 4. The server | the client that receives it, the transformations that remove it for some tags (`Transfo.` lines), the tags that read it and through which variable (a `Check` names a tag that reads a key removed for it) | server export (`references/gtm.md` section 3); server preview |
+| 5. The vendors | what each server tag sends, hashed or not (Google's own tags hash; a vendor template does what its code says) | template code; vendor interface |
+
+Steps 4 and 5 are server to server: never visible from the browser, so "read" unless a server preview
+was seen. A step that cannot be read or observed is written as such, with what would settle it, rather
+than filled from the steps around it.
 
 ## 4. Vendor consent modes other than Google's
 

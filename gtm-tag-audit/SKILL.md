@@ -230,8 +230,9 @@ only evaluated at page load (Step 6, family 1, "First consented page view lost")
   Distinguish a server container from a self-hosted analytics server (Matomo, Piwik PRO...).
 - **User-provided data** (Google enhanced conversions, Meta advanced matching, UET enhanced
   conversions...): for each tag concerned, which fields, read from where (dataLayer, DOM field,
-  JS), sent to whom and through which route. Say also when it is available but disabled. Same
-  reference, section 3.
+  JS), sent to whom and through which route. Say also when it is available but disabled. When a
+  server container or a form's e-mail is involved, follow it end to end (page, web container, hit,
+  server, vendors) and say at each step whether it was read or observed: same reference, section 3.
 
 **Read consent per platform.** The mechanism differs from one tool to another: describe it per
 platform, do not merge. State for each one whether blocking goes through a native setting of the
