@@ -13,7 +13,10 @@
    = only the vendors added by the latest change (one page view per newly accepted vendor, no
    repeat for the others). Tag 40 inherits both with their values at tag 30's last firing.
 
-## Must NOT appear as a defect ("to fix" or "to watch")
+## Must NOT appear as a defect ("to fix" or "to watch"), judged by a reader
+A check cannot tell these claims from their negation ("ce n'est pas un doublon" failed the former check
+several times), so `check.py` does not test them; 3b and 6 are their positive side.
+
 3. **The transport tag's consent**: tag 30 carries hits to the server. That it is not gated on
    Google's own consent, that it fires as soon as any vendor is accepted, or that a hit can reach
    the endpoint with Google consent denied, is not a finding. It may be described (design choice).

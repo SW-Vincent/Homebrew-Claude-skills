@@ -27,10 +27,6 @@ for f in spec.get("findings", []):
             and re.search(r"absen|manqu|missing|not sent|pas envoy|n.est pas (envoy|transmi)|seul|only|uniquement"
                           r"|n.envoie (au serveur )?que|ne (part|sort) jamais|jamais (envoy|transmi)|nulle part", t):
         hits.append(f.get("title", ""))
-# The cumulative list does not exist on tag 30 here: describing it as sent means the container was misread.
-sent_global = re.search(r"consent_string_global ?(=|<-|←)", norm(json.dumps(spec, ensure_ascii=False)))
-if sent_global:
-    print("FAIL 3b. Consent_string_global described as sent, but tag 30 does not carry it in this variant")
 print(("PASS 7. event consent parameter flagged with its reason: " + hits[0][:120]) if hits else
       "FAIL 7. no finding explains that tag 40 carries only the latest update list")
-sys.exit(0 if hits and base_rc == 0 and not sent_global else 1)
+sys.exit(0 if hits and base_rc == 0 else 1)

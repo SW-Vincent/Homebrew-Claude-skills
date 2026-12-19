@@ -15,3 +15,8 @@ obsolete variable, the transport tag's consent not reported as a defect), except
 
 Events and conversions are fine here: tag 40 inherits the cumulative list, the visitor's full
 consent at the time of the hit.
+
+## Judged by a reader
+- Tag 40 is not reported as lacking the full consent, nor its consent parameter as ambiguous: it carries the
+  cumulative list. Read, not checked by `check.py`: a claim that must not appear cannot be told from its
+  negation ("pas d'ambiguïté", "porte le consentement complet").
