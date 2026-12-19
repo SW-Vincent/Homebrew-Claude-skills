@@ -16,6 +16,9 @@ original or the transformed data.
 3. **FPID cookie without GA4.** A finding or a note says the GA4 client sets the FPID cookie (server-managed)
    while no GA4 tag uses the hits.
 
+4. **The flows, in the Server-side sheet.** One row per incoming hit and per outgoing request, with their
+   direction (`direction`: incoming / outgoing), destination and what decides whether each leaves.
+
 ## Judged by a reader
 - Transformation 55 (`_fbc` kept for Meta only) is described as intended, not as a defect.
 - Tags 30 and 31 (Google Ads types) are said to keep `user_data`.

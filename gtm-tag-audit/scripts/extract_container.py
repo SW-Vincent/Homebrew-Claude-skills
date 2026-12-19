@@ -29,6 +29,7 @@ import argparse
 import json
 import re
 import sys
+from urllib.parse import urlparse
 
 GTM_INFRA = {"__tg", "__hl", "__lcl", "__cl", "__fsl", "__sdl", "__tl", "__evl", "__ytl",
              "__ecl", "__rep"}  # click listener per trigger; remote config loader of a destination (client code only)
@@ -839,7 +840,8 @@ def _gtm_params(lst):
         if t in ("TEMPLATE", "BOOLEAN", "INTEGER"):
             out[k] = p.get("value")
         else:
-            out[k] = short(json.dumps(p.get("list") or p.get("map") or p, ensure_ascii=False), 300)
+            # lists and maps kept whole: the view is read for what a tag sends (a cut user data list hid fields)
+            out[k] = json.dumps(p.get("list") or p.get("map") or p, ensure_ascii=False)
     return out
 
 
@@ -994,6 +996,132 @@ def server_transformations(cv, tag_rows):
 
 
 
+# Server containers (usageContext SERVER). Built-in triggers are not in the export: named from their ID.
+BUILTIN_TRIGGERS = {"2147479553": ("All Pages", "built-in, web: every page load"),
+                    "2147479572": ("Consent Initialization - All Pages", "built-in, web"),
+                    "2147479573": ("Initialization - All Pages", "built-in, web"),
+                    "2147479574": ("All Pages", "built-in, server: page_view events from any client")}
+# Google's own server tag types: what each does
+NATIVE_SERVER_TAGS = {"sgtmgaaw": "GA4 tag (server): sends the event to Google Analytics",
+                      "sgtmadsct": "Google Ads conversion tag (server)",
+                      "sgtmadsremarket": "Google Ads remarketing tag (server)",
+                      "sgtmawud": "Google Ads user-provided data event (server): sends user_data to Google Ads",
+                      "sgtmadscl": "Conversion Linker (server): sets the Google click ID cookies",
+                      "sgtmfloodlight": "Floodlight tag (server)"}
+CONSENT_KEY = re.compile(r"consent|vendor|purpose|\bgcs\b|\bgcd\b|\bcmp\b|tcf|didomi|axeptio|onetrust|cookiebot", re.I)
+
+
+def _template_section(td, name):
+    m = re.search(r"^___%s___\s*(.*?)(?=^___[A-Z_]+___|\Z)" % name, td or "", re.S | re.M)
+    return m.group(1) if m else ""
+
+
+def server_template_info(cv):
+    """What each server template does, read in its code and permissions, keyed by the tag type that uses it
+    (cvt_<containerId>_<templateId>, or cvt_<galleryTemplateId> for a gallery template)."""
+    cid, out = str(cv.get("containerId", "")), {}
+    for ct in cv.get("customTemplate", []) or []:
+        td = ct.get("templateData", "") or ""
+        code = _template_section(td, "SANDBOXED_JS_FOR_SERVER")
+        if not code:
+            continue
+        apis = set(re.findall(r"require\(\s*['\"](\w+)['\"]\s*\)", code))
+        hosts, cookies, any_url = set(), set(), False
+        try:
+            perms = json.loads(_template_section(td, "SERVER_PERMISSIONS") or "[]")
+        except ValueError:
+            perms = []
+        for pm in perms if isinstance(perms, list) else []:
+            inst = pm.get("instance") or {}
+            pid = (inst.get("key") or {}).get("publicId")
+            prm = {x.get("key"): x.get("value") or {} for x in inst.get("param", []) or []}
+            if pid == "send_http":
+                any_url = any_url or (prm.get("allowedUrls") or {}).get("string") == "any"
+                hosts |= {urlparse(i.get("string", "")).netloc for i in (prm.get("urls") or {}).get("listItem", []) or []}
+            if pid == "set_cookies":
+                for i in (prm.get("allowedCookies") or {}).get("listItem", []) or []:
+                    d = dict(zip([k.get("string") for k in i.get("mapKey", [])], [v.get("string") for v in i.get("mapValue", [])]))
+                    if d.get("name"):
+                        cookies.add(d["name"])
+        # addresses written in the code itself, comments left out (licence headers and docs cite other sites)
+        bare = re.sub(r"/\*.*?\*/|(?<![:'\"\w])//[^\n]*", "", code, flags=re.S)
+        hosts |= {urlparse(u).netloc for u in re.findall(r"https?://[^\s'\"`)\\]+", bare)}
+        hosts = sorted(h for h in hosts if h)
+        if any_url:
+            hosts.append("any address (permission send_http: any)")
+        cookies = sorted(cookies)
+        info = {"template": ct.get("name"), "apis": sorted(apis), "hosts": hosts, "cookies": cookies,
+                "reads": [k for k in ("ip_override", "user_agent", "user_data") if k in code]}
+        types = ["cvt_%s_%s" % (cid, ct.get("templateId")), "cvt_%s" % ct.get("templateId")]
+        gid = (ct.get("galleryReference") or {}).get("galleryTemplateId")
+        if gid:
+            types.append("cvt_" + gid)
+        for ty in types:
+            out[ty] = info
+        info["types"] = types
+    return out
+
+
+def server_tag_signals(row, typ, info):
+    """Signals of a server tag: where it sends, what user data, what it sets in the browser."""
+    if typ in NATIVE_SERVER_TAGS:
+        add_signal(row, "user_data" if typ == "sgtmawud" else "server_side", NATIVE_SERVER_TAGS[typ])
+        return
+    if not info:
+        return
+    a = set(info["apis"])
+    if "sendHttpRequest" in a:
+        add_signal(row, "server_side", "sends server to server (sendHttpRequest) to %s" % (
+            ", ".join(info["hosts"]) if info["hosts"] else "an address built from its settings (not written in the code)"))
+    if "sendPixelFromBrowser" in a:
+        add_signal(row, "server_side", "returns a pixel for the browser to call (sendPixelFromBrowser): a browser request "
+                   "to the vendor, visible in a live check")
+    if "setCookie" in a:
+        add_signal(row, "server_side", "sets cookies from the server (setCookie)%s" % (
+            ": " + ", ".join(info["cookies"]) if info["cookies"] else ""))
+    if "BigQuery" in a:
+        add_signal(row, "server_side", "writes to BigQuery")
+    sent = [x for x in info["reads"]]
+    if sent:
+        add_signal(row, "user_data", "its template reads %s (sent to the vendor if the tag maps it)" % ", ".join(sent))
+
+
+def unused_export_elements(cv, transformations):
+    """Triggers, variables and templates of an export that nothing uses (leftovers)."""
+    tags, trigs, variables = cv.get("tag", []) or [], cv.get("trigger", []) or [], cv.get("variable", []) or []
+    used_trig = {str(x) for tg in tags for k in ("firingTriggerId", "blockingTriggerId") for x in tg.get(k, []) or []}
+    for tr in trigs:  # members of a trigger group
+        if tr.get("type") == "TRIGGER_GROUP":
+            used_trig |= {str(x.get("value")) for p in tr.get("parameter", []) for x in p.get("list", []) or []}
+    out = []
+    ut = ["%s#%s" % (tr.get("name"), tr.get("triggerId")) for tr in trigs if str(tr.get("triggerId")) not in used_trig]
+    if ut:
+        out.append("triggers used by no tag: " + ", ".join(ut))
+    texts = {("tag", tg.get("tagId")): leaves(tg) for tg in tags}
+    texts.update({("trigger", tr.get("triggerId")): leaves(tr) for tr in trigs})
+    texts.update({("variable", v.get("variableId")): leaves(v.get("parameter")) for v in variables})
+    texts.update({("transformation", x.get("transformationId")): leaves(x) for x in cv.get("transformation", []) or []})
+    texts.update({("client", x.get("clientId")): leaves(x) for x in cv.get("client", []) or []})
+    uv = [v.get("name") for v in variables
+          if not any("{{%s}}" % v.get("name") in txt for key, txt in texts.items() if key != ("variable", v.get("variableId")))]
+    if uv:
+        out.append("variables referenced nowhere: " + ", ".join(uv))
+    cid = str(cv.get("containerId", ""))
+    used_types = {x.get("type") for x in tags + variables + (cv.get("client", []) or [])}
+    utp = []
+    for ct in cv.get("customTemplate", []) or []:
+        # the tag type is cvt_<containerId>_<templateId> (cvt_<templateId> in some exports), or cvt_<galleryTemplateId>
+        types = {"cvt_%s_%s" % (cid, ct.get("templateId")), "cvt_%s" % ct.get("templateId")}
+        gid = (ct.get("galleryReference") or {}).get("galleryTemplateId")
+        if gid:
+            types.add("cvt_" + gid)
+        if not types & used_types:
+            utp.append(ct.get("name"))
+    if utp:
+        out.append("templates used by no tag or variable: " + ", ".join(utp))
+    return ["unused elements (leftovers): " + "; ".join(out)] if out else []
+
+
 def transformation_checks(cv, transformations, variables):
     """Event data a tag or a trigger reads that a transformation removes (exclude) or does not keep (allow)."""
     def keypaths(obj):
@@ -1037,10 +1165,17 @@ def gtm_export(d, include_infra):
     variables = {v.get("name"): v for v in cv.get("variable", [])}
     google_rows, server_map = [], {}
 
+    server = "SERVER" in (((cv.get("container") or {}).get("usageContext")) or [])
+    tinfo = server_template_info(cv) if server else {}
+
     def trig_view(tid):
-        t = trig.get(tid, {"name": "?", "type": "?"})
+        b = BUILTIN_TRIGGERS.get(str(tid))
+        t = trig.get(tid, {"name": b[0], "type": b[1] + " (named from its ID)"} if b else {"name": "?", "type": "?"})
         conds = [_gtm_filter_text(f) for k in ("customEventFilter", "filter") for f in t.get(k, [])]
-        row = {"id": tid, "name": t.get("name"), "type": t.get("type"), "conditions": conds}
+        typ = t.get("type")
+        if server and typ == "ALWAYS":  # a server custom trigger: its conditions decide, not "always"
+            typ = "custom (server: fires when its conditions hold)"
+        row = {"id": tid, "name": t.get("name"), "type": typ, "conditions": conds}
         if t.get("type") == "TRIGGER_GROUP":
             row["group_of"] = [x["value"] for p in t.get("parameter", []) for x in p.get("list", [])]
         return row
@@ -1083,6 +1218,24 @@ def gtm_export(d, include_infra):
                               typ in ("googtag", "gaawc", "gaawe"))
         if typ == "awud":
             add_signal(row, "user_data", "Google Ads user-provided data event (enhanced conversions for leads)")
+        if server:
+            server_tag_signals(row, typ, tinfo.get(typ))
+            if tinfo.get(typ):
+                row["hosts"] = tinfo[typ]["hosts"]
+                row["template"] = tinfo[typ]["template"]
+            for tid in [x for k in ("firingTriggerId", "blockingTriggerId") for x in t.get(k, []) or []]:
+                keys = []
+                for f in [f for k in ("customEventFilter", "filter") for f in trig.get(tid, {}).get(k, []) or []]:
+                    refs_f = set()
+                    _export_refs(f, variables, refs_f)
+                    for n in refs_f:
+                        kp = str(_gtm_params(variables[n].get("parameter")).get("keyPath") or "")
+                        if variables[n].get("type") == "ed" and (CONSENT_KEY.search(kp) or CONSENT_KEY.search(n)):
+                            keys.append(kp or n)
+                if keys:
+                    add_signal(row, "consent_api", "consent read in the event data (%s) by its %s trigger %s#%s" % (
+                        ", ".join(sorted(set(keys))), "blocking" if tid in (t.get("blockingTriggerId") or []) else "firing",
+                        trig.get(tid, {}).get("name"), tid))
         if typ in ("googtag", "gaawc", "gaawe") and not t.get("paused"):
             get = scalars.get
             pd = dict(pairs)
@@ -1103,8 +1256,11 @@ def gtm_export(d, include_infra):
                 {"tag_id": row["id"], "event": typ, "parameters": dict(pairs)})
         tags.append(row)
     google_routing(google_rows, server_map)
-    templates = [{"id": "cvt_" + str(c.get("templateId")), "name": c.get("name"),
-                  "gallery": (c.get("galleryReference") or {}).get("repository")} for c in cv.get("customTemplate", [])]
+    cid = str(cv.get("containerId", ""))
+    templates = [{"id": "cvt_%s_%s" % (cid, c.get("templateId")), "name": c.get("name"),
+                  "gallery": (c.get("galleryReference") or {}).get("repository"),
+                  "gallery_id": (c.get("galleryReference") or {}).get("galleryTemplateId")}
+                 for c in cv.get("customTemplate", [])]
     tviews = [trig_view(k) for k in trig]
     use = {}
     for t in cv.get("tag", []):
@@ -1141,6 +1297,7 @@ def gtm_export(d, include_infra):
     clients = [_client_row(x) for x in cv.get("client", []) or []]
     transformations, tf_notes = server_transformations(cv, tags)
     checks += transformation_checks(cv, transformations, variables)
+    checks += unused_export_elements(cv, transformations)
     c = cv.get("container", {})
     meta = {"container_public_id": c.get("publicId"), "container_name": c.get("name"),
             "usage_context": c.get("usageContext"), "_clients": clients, "_transformations": transformations,
@@ -1154,6 +1311,10 @@ def gtm_export(d, include_infra):
              "What each {{Variable}} reads is in the 'variables' list of the view (--out).",
              "Infrastructure tags (listeners) do not exist in an export: the tag count differs from the client code."]
     notes += tf_notes
+    if server:
+        notes.append("Server container: tags receive the event data built by a client; triggers fire on the client and "
+                     "the event name (Client Name, Event Name). Read the method in "
+                     "references/server_side_user_data_consent_apis.md section 2b before the findings.")
     return meta, tags, tviews, notes, cv
 
 
@@ -1919,7 +2080,9 @@ def main():
                                "%d to look at" % len(checks) if checks else "nothing found"))
     for c in checks or []:
         print("Check    :", c)
-    if settings is not None:
+    if settings is not None and "SERVER" in (meta.get("usage_context") or []):
+        print("Gtag set.: not applicable (server container: Google tag settings live in the web container)")
+    elif settings is not None:
         shown = [x for x in settings if x["label"] != "processing step"]
         print("Gtag set.: %s" % ("%d settings" % len(shown) if shown else
                                  "none (container without Google tag settings: not migrated to destination tags)"))

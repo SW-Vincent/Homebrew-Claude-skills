@@ -95,6 +95,46 @@ endpoint declared in the container*" (the page or another tool may still send to
 figure and a finding. In GTM, the Consent Mode verdict then becomes "not determinable from the
 client container, server implementation detected*" for what the server relays (SKILL.md, Step 6, family 2).
 
+## 2b. Reading a server container (export)
+
+What the web container sends is only half of server-side tagging. When the server container's export is
+available, read it as its own container, then confront the two. The script recognises it
+(`usageContext: SERVER`): `Client` and `Transfo.` lines, server tags' signals, unused elements, no
+`Gtag set.` line.
+
+- **Clients and triggers.** A client (the GA4 client, `gaaw_client`) claims each incoming request and
+  turns it into event data. Server triggers fire on that data: almost always the client's name and the
+  event name (`{{Client Name}}`, `{{Event Name}}`), shown as "custom (server)"; the built-in "All Pages"
+  fires on `page_view` events from any client. A tag whose trigger names no client fires on every
+  client's events.
+- **Transformations** decide what each tag receives: read them with the tags they touch before judging
+  what a tag sends (`references/gtm.md` section 3).
+- **What each tag sends.** Google's own server tags (`sgtmgaaw`, `sgtmadsct`, `sgtmadsremarket`, `sgtmawud`,
+  `sgtmadscl`) follow Google's behaviour. A vendor template (conversions API) does what its code says: the
+  script reads its permissions and code for the addresses it calls (`sendHttpRequest`), the IP and user
+  agent it forwards (`ip_override`, `user_agent`), the user data it reads (`user_data`), a pixel it returns
+  for the browser to call (`sendPixelFromBrowser`, the one part a live check sees) and the cookies it sets
+  (`setCookie`, with their names). A cookie set by the server (FPID, `_fbp`, a click ID) is a tracker like
+  any other: consent applies to it.
+- **Consent on the server.** Google's own tags follow the Consent Mode state carried by each hit (set on
+  the web side). Other vendors' tags are usually gated by blocking triggers that read a consent list sent
+  as a parameter (an event data variable): the script lists them under `Consent`. Check, per tag, which list
+  it reads: a page view tag reads the update list (otherwise a vendor can receive the same page view
+  twice), an event or conversion the cumulative list (family 5, `families.md` section 5).
+- **Variables.** A GA4 custom parameter arrives in the event data under its own name; a query parameter
+  variable (`qp`) of that name probably stays empty, since the request carries it as `ep.<name>`: read
+  such parameters with an event data variable (`ed`), and confirm in the server preview*.
+- **Monitoring tags** of hosting vendors (logs written to BigQuery or sent to an address set in their
+  settings) are destinations too: say what they store, user agent and identifiers included.
+- **Leftovers.** The script lists triggers, variables and templates that nothing uses (`Check` "unused
+  elements"): family 3, restes, "to watch".
+- **Confront the two containers.** One row per incoming hit (from the web container's `server_side` map:
+  event, parameters, consent lists, user data) and per outgoing request (tag, destination, what it sends,
+  what decides whether it leaves) in the Server-side sheet, with `direction`, `destination` and `consent`
+  (SKILL.md, Step 8). An incoming parameter that no server tag reads, or a key a tag reads that no hit
+  carries, is a finding to confirm in the server preview. What the server sends is server to server: read
+  in the export, observed only in the server preview (section 3, "follow each piece of user data").
+
 ## 3. User-provided data (enhanced conversions, advanced matching)
 
 **Signatures**
