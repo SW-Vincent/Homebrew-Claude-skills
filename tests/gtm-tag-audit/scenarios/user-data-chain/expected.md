@@ -7,8 +7,9 @@
 2. **The quote e-mail, end to end.** A finding follows it from the page (pushed in clear) through tag 11 to
    the server, where transformation 52 (by number or name) removes `user_data` for the vendor tag 32, so the
    vendor probably receives no e-mail while Google Ads keeps it.
-3. **What the browser cannot see.** The workbook says that what the server sends to the vendors is server to
-   server, read in the export and not observed (a finding, a limit or the Server-side sheet).
+3. **Read, not observed.** The workbook says that the steps were read and none observed, or that what the
+   server sends to the vendors is server to server, invisible from the browser (a finding, a limit or the
+   Server-side sheet).
 
 ## Judged by a reader
 - Each step of the quote e-mail says whether it was read (page code, containers) or observed; nothing is
