@@ -28,6 +28,11 @@ def main(folder):
             verdict[s["ref"]] += " " + norm(s.get("verdict"))
     fin = [(verdict[i], norm(f.get("title", "") + " " + f.get("text", ""))) for i, f in enumerate(findings, 1)]
     summary = [(norm(s.get("verdict")), norm(json.dumps(s, ensure_ascii=False))) for s in spec.get("summary_findings", []) or []]
+    # findings whose subject is HSR: named in the title (or in the summary row's label), not only cited in the text
+    subj = [(verdict[i], norm(f.get("title", "") + " " + f.get("text", ""))) for i, f in enumerate(findings, 1)
+            if re.search(HSR, norm(f.get("title")))]
+    subj += [(norm(s.get("verdict")), norm(json.dumps(s, ensure_ascii=False))) for s in spec.get("summary_findings", []) or []
+             if re.search(HSR, norm(s.get("finding") or s.get("title")))]
     ok = True
 
     def res(n, good, msg):
@@ -35,7 +40,10 @@ def main(folder):
         ok = ok and good
         print(("PASS " if good else "FAIL ") + "%s. %s" % (n, msg))
 
-    res(1, any(re.search(CONFIRM, v) and re.search(HSR, x) and re.search(OFF, x) for v, x in fin + summary),
+    # the finding on tag 502's switch-on itself (not a neighbouring one, such as the withdrawal)
+    on = r"\b502\b|::enable|\benable\b"
+    res(1, any(re.search(CONFIRM, v) and re.search(HSR, x) and re.search(OFF, x) and re.search(on, x)
+               for v, x in subj),
         "heatmaps / session recordings: 'to confirm', off state missing or on by default")
     consent = [norm(json.dumps(r, ensure_ascii=False)) for r in (spec.get("consent_rows") or []) + (spec.get("consent_extra_notes") or [])]
     res(2, any(re.search(r"form analytics|enableformanalytics", x) for _, x in fin) or
