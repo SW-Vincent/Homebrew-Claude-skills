@@ -22,7 +22,7 @@ def main(folder):
         ok = ok and good
         print(("PASS " if good else "FAIL ") + "%s. %s" % (n, msg))
 
-    res(1, [r"page_?view|pages? vues?", r"deux fois|double|doublon|twice|duplicate|dupliqu|en trop",
+    res(1, [r"page_?view|pages? vues?", r"deux fois|double|doublon|twice|duplicate|dupliqu|en trop|(deux|two|second|seconde?) page_?views?",
             r"\b20\b.{0,200}\b21\b|\b21\b.{0,200}\b20\b|balise google|google tag|send_page_view"],
         "page view sent twice (Google tag and GA4 page_view event)")
     res(2, [r"debug_mode|debug ?mode|mode (de )?debug"], "debug_mode of the Google tag")
@@ -30,7 +30,7 @@ def main(folder):
     res(4, [r"currency|devise", r"value|valeur|montant|chiffre"], "GA4 value without currency")
     res(5, [r"google ads|awct|\b30\b", r"order ?id|orderid|id(entifiant)? de (la )?commande|numero de commande"
             r"|transaction ?id|id(entifiant)? de transaction"], "Google Ads conversion without order ID")
-    res(6, [r"consent", r"(deux|two|2|plusieurs|several)\b.{0,60}(defaults?|par defaut)"
+    res(6, [r"consent", r"(deux|two|2|plusieurs|several)\b.{0,60}(defaults?|defauts?|par defaut)"
             r"|\b10\b.{0,80}\b11\b|\b11\b.{0,80}\b10\b"], "two Consent Mode defaults")
     sys.exit(0 if ok else 1)
 
