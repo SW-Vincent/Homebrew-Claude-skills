@@ -68,7 +68,12 @@ Spec schema (full example: references/example_spec.json)
   "findings": [ {"title": str, "text": str, "highlight": bool} ],    # ("constats" still accepted)
   "server_side": [                    # optional: adds a 4th sheet, one row per hit sent to a server endpoint
     {"platform": str, "endpoint": str, "tag_id": str, "event": str, "parameters": str,
-     "user_data": str, "notes": str}
+     "user_data": str, "notes": str,
+     # optional, for a server container (one row per incoming hit, then per outgoing request): when any row has
+     # one of these, the sheet shows them as columns and its title and note describe a server container's flows
+     "direction": str,                # "incoming" / "outgoing" ("entrant" / "sortant")
+     "destination": str,              # outgoing: the vendor host or API; incoming: the client that claims it
+     "consent": str}                  # what decides whether this flow leaves (trigger, blocker, Consent Mode)
   ],
   "live_test": {                      # optional: adds a "Live test" sheet (real-conditions check)
     "context": str,                   # date, browser, starting state, how events were simulated
@@ -171,6 +176,12 @@ LABELS = {
         "sheet_live": "Live test",
         "live_title": "Real-conditions check: what left the browser, step by step and per destination",
         "live_headers": ["Step tested", "Consent state"], "live_notes": "Notes / verdict",
+        "server_title_flows": "Flows of the server-side tagging container: incoming hits, then outgoing requests",
+        "server_headers_flows": ["Platform", "Direction", "Server endpoint", "Tag / client ID", "Event / hit",
+                                 "Destination", "Parameters sent", "User-provided data", "Consent", "Notes"],
+        "server_note_flows": "Incoming: the hits the clients receive (from the web container). Outgoing: what each server "
+                             "tag sends, server to server unless a pixel is returned to the browser. Read in the export "
+                             "unless the server preview was seen.",
         "server_note": "What the server then does with these hits (vendors it forwards to, consent rules, enrichment) "
                        "is not visible from the web container: it needs the server container export or its preview.",
         "active_prefix": "Active", "inactive_prefix": "Inactive",
@@ -220,6 +231,13 @@ LABELS = {
         "sheet_live": "Test réel",
         "live_title": "Test en conditions réelles : ce qui est parti du navigateur, étape par étape et par destination",
         "live_headers": ["Étape testée", "État du consentement"], "live_notes": "Remarques / verdict",
+        "server_title_flows": "Flux du conteneur de tagging server-side : hits entrants, puis requêtes sortantes",
+        "server_headers_flows": ["Plateforme", "Sens", "Endpoint serveur", "ID balise / client", "Événement / hit",
+                                 "Destination", "Paramètres envoyés", "Données fournies par l'utilisateur",
+                                 "Consentement", "Remarques"],
+        "server_note_flows": "Entrants : les hits que reçoivent les clients (depuis le conteneur web). Sortants : ce que "
+                             "chaque balise serveur envoie, de serveur à serveur sauf pixel renvoyé au navigateur. Lu dans "
+                             "l'export, sauf si l'aperçu du serveur a été vu.",
         "server_note": "Ce que le serveur fait ensuite de ces hits (partenaires destinataires, règles de consentement, "
                        "enrichissement) n'est pas visible depuis le conteneur web : il faut l'export du conteneur "
                        "serveur ou son mode aperçu.",
@@ -608,18 +626,24 @@ def _build_findings(wb, spec, L):
 def _build_server(wb, spec, L):
     ws = wb.create_sheet(L["sheet_server"])
     ws.sheet_view.showGridLines = False
-    _put(ws, 1, 1, L["server_title"]).font = SECTION_FONT
-    _header(ws, 2, L["server_headers"])
+    # a server container's flows: direction, destination and consent get their own columns
+    flows = any(item.get(k) for item in spec["server_side"] for k in ("direction", "destination", "consent"))
+    keys = (("platform", "direction", "endpoint", "tag_id", "event", "destination", "parameters", "user_data",
+             "consent", "notes") if flows else ("platform", "endpoint", "tag_id", "event", "parameters", "user_data", "notes"))
+    _put(ws, 1, 1, L["server_title_flows" if flows else "server_title"]).font = SECTION_FONT
+    _header(ws, 2, L["server_headers_flows" if flows else "server_headers"])
     r = 3
     for item in spec["server_side"]:
-        vals = [item.get(k, "") for k in ("platform", "endpoint", "tag_id", "event", "parameters", "user_data", "notes")]
+        vals = [item.get(k, "") for k in keys]
         for col, v in enumerate(vals, start=1):
             c = _put(ws, r, col, v)
             c.font, c.border, c.alignment = BODY_FONT, BORDER, WRAP_TOP
         ws.row_dimensions[r].height = max(30, 14 * math.ceil(max(len(str(v)) for v in vals) / 40))
         r += 1
-    _legend(ws, r + 1, L["server_note"], 7)
-    for col, w in {"A": 14, "B": 34, "C": 9, "D": 34, "E": 48, "F": 36, "G": 44}.items():
+    _legend(ws, r + 1, L["server_note_flows" if flows else "server_note"], len(keys))
+    widths = ({"A": 14, "B": 11, "C": 30, "D": 10, "E": 26, "F": 28, "G": 40, "H": 30, "I": 32, "J": 40} if flows else
+              {"A": 14, "B": 34, "C": 9, "D": 34, "E": 48, "F": 36, "G": 44})
+    for col, w in widths.items():
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A3"
     return ws

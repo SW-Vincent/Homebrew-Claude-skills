@@ -85,6 +85,11 @@ its folder name here.
     conversions, against Google's terms), and what the server sends on is server to server, never called
     observed without a server preview (two real audits, 2026-12-18: "the e-mail is sent" without form or
     route, settled only after a second reading and tests). Scenario: `user-data-chain`.
+29. A server container's export is read as its own container: clients and triggers on the client and event,
+    built-in triggers named, what each template sends (addresses, IP and user agent, user data, returned
+    pixels, cookies set), consent lists read by blocking triggers, unused elements; the Server-side sheet lists
+    its incoming and outgoing flows (two real audits, 2026-12-18: summary lines empty, built-in trigger "?",
+    templates and unused elements read by hand). Scenario: `server-transformations` (criterion 4).
 
 ## Verdicts
 

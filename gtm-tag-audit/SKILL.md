@@ -226,7 +226,8 @@ only evaluated at page load (Step 6, family 1, "First consented page view lost")
   what each reads, user-provided data), a key figure and a finding. What the server then relays,
   and under which consent, is not visible from the web container: write it, with the asterisk, and
   say what would settle it. If no, write "no server endpoint declared in the container*".
-  Signatures and mapping: `references/server_side_user_data_consent_apis.md` section 2.
+  Signatures and mapping: `references/server_side_user_data_consent_apis.md` section 2. With the server
+  container's export, read it as its own container and confront the two (same reference, section 2b).
   Distinguish a server container from a self-hosted analytics server (Matomo, Piwik PRO...).
 - **User-provided data** (Google enhanced conversions, Meta advanced matching, UET enhanced
   conversions...): for each tag concerned, which fields, read from where (dataLayer, DOM field,
@@ -431,7 +432,8 @@ the list of problems (status outside the vocabulary, verdict outside the scale o
 category missing from `categories`...): fix
 the spec, do not bypass the check, it is what keeps the totals consistent. Four sheets, plus
 **Server-side** when hits are sent to a server endpoint (`server_side` key of the spec: one row per
-hit, with its parameters and user-provided data). Write every cell for a reader who has not followed
+hit, with its parameters and user-provided data; for a server container, one row per incoming hit then per
+outgoing request, with `direction`, `destination` and `consent`). Write every cell for a reader who has not followed
 the audit: plain words, no bare cross-reference ("finding 5" alone), no unexplained internal names.
 
 1. **Summary**: opens with the frame of the audit (`scope_limits` key: what was read in full,

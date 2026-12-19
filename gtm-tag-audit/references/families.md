@@ -157,6 +157,14 @@ the client-side content as established and the server-side use as likely. A beha
 looks ambiguous after this reading is a lead for the live check: change the consent several times on
 the same page and check that no vendor receives the same page view twice (`live_check.md`, step 3).
 
+### Seen from the server container
+In the server container's export, the lists are read by blocking triggers (an event data variable on the
+list, "does not contain <vendor>"). Check each vendor's tags: its page view tag must read the update list,
+its event and conversion tags the cumulative list. A page view tag that reads the cumulative list, or no list
+while another tag of the container reads the update one (a Google Ads remarketing tag without a filter next
+to a filtered vendor page view), sends the same page view again on each new consent: "to confirm" in the
+server preview (accept A, then B on the same page, count A's page views).
+
 ### Several page views per page can be intended
 A custom script may re-send the page view each time new vendors are accepted on the page, with the
 list of newly accepted vendors as a parameter, so that the server forwards one page view to each

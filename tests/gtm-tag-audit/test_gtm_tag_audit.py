@@ -5,6 +5,7 @@
 """
 import copy
 import json
+from pathlib import Path
 import os
 import re
 import subprocess
@@ -167,6 +168,46 @@ class Extraction(unittest.TestCase):
         self.assertIn("Client   : GA4#1", proc.stdout)
         self.assertIn("Transfo. : _fbc for Meta only#51", proc.stdout)
         self.assertIn("Deleted tag", proc.stdout)
+
+    def test_server_container_reading(self):
+        """A server export: built-in and custom triggers named, what each template sends (hosts and cookies from its
+        permissions, IP and user agent from its code), consent read in event data, unused elements, no Gtag line."""
+        src = Path(__file__).parent / "scenarios" / "server-transformations" / "input" / "export.json"
+        d = json.loads(src.read_text(encoding="utf-8"))
+        cv = d["containerVersion"]
+        tpl = next(c for c in cv["customTemplate"] if c["templateId"] == "CAPI1")
+        tpl["templateData"] = tpl["templateData"].replace(
+            "const sendHttpRequest", "// docs: https://docs.example.org/guide\nconst setCookie = require('setCookie');\n"
+            "const sendHttpRequest").split("___SERVER_PERMISSIONS___")[0] + (
+            '___SERVER_PERMISSIONS___\n[{"instance": {"key": {"publicId": "set_cookies"}, "param": '
+            '[{"key": "allowedCookies", "value": {"type": 2, "listItem": [{"type": 3, "mapKey": [{"type": 1, "string": "name"}], '
+            '"mapValue": [{"type": 1, "string": "vendor_click_id"}]}]}}]}}]')
+        cv["tag"].append({"tagId": "35", "name": "Linker", "type": "sgtmadscl", "parameter": [], "firingTriggerId": ["2147479574"]})
+        cv["trigger"].append({"triggerId": "14", "name": "unused trigger", "type": "ALWAYS"})
+        cv["variable"].append({"variableId": "25", "name": "Const - unused", "type": "c", "parameter": []})
+        cv["customTemplate"].append({"templateId": "OLD9", "name": "Old template",
+                                     "templateData": "___SANDBOXED_JS_FOR_SERVER___\ndata.gtmOnSuccess();"})
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, view = extract(write(tmp, "server.json", json.dumps(d)))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        tags = {t["id"]: t for t in view["tags"]}
+        self.assertEqual(tags["35"]["firing"][0]["name"], "All Pages")
+        self.assertIn("built-in, server", tags["35"]["firing"][0]["type"])
+        self.assertIn("custom (server", tags["32"]["firing"][0]["type"])
+        ss = " | ".join(tags["32"]["signals"]["server_side"])
+        self.assertIn("sends server to server (sendHttpRequest) to api.vendor-example.com", ss)
+        self.assertNotIn("docs.example.org", ss)  # an address in a comment is not where the tag sends
+        self.assertIn("setCookie): vendor_click_id", ss)
+        self.assertTrue(any("ip_override" in x and "user_agent" in x for x in tags["32"]["signals"]["user_data"]))
+        self.assertTrue(any("consent read in the event data (consent_vendors) by its blocking trigger" in x
+                            for x in tags["33"]["signals"]["consent_api"]))
+        self.assertIn("Conversion Linker (server)", " ".join(tags["35"]["signals"]["server_side"]))
+        unused = [c for c in view["checks"] if c.startswith("unused elements")]
+        self.assertEqual(len(unused), 1, view["checks"])
+        for x in ("unused trigger#14", "Const - unused", "Old template"):
+            self.assertIn(x, unused[0])
+        self.assertNotIn("SHA-256 hash", unused[0])  # a template used by a variable is used
+        self.assertIn("Gtag set.: not applicable (server container", proc.stdout)
 
     def test_export_view_says_what_variables_read(self):
         _, export = extract(example("gtm_interface_export_example.json"))
@@ -558,6 +599,22 @@ class Workbook(unittest.TestCase):
         self.spec["server_side"] = [{"platform": "GTM"}]
         with self.assertRaises(ValueError):
             build_audit_xlsx.build_workbook(self.spec, self.out)
+
+    def test_server_side_sheet_shows_a_server_containers_flows(self):
+        """Rows with a direction, destination or consent: those become columns, title and note say 'flows'."""
+        self.spec["server_side"] = [
+            {"platform": "GTM server", "direction": "incoming", "endpoint": "sgtm.example-shop.com", "tag_id": "client GA4",
+             "event": "page_view", "destination": "GA4 client", "parameters": "consent list", "user_data": "", "notes": ""},
+            {"platform": "GTM server", "direction": "outgoing", "endpoint": "sgtm.example-shop.com", "tag_id": "32",
+             "event": "generate_lead", "destination": "api.vendor-example.com", "parameters": "event, IP, user agent",
+             "user_data": "hashed e-mail", "consent": "blocked unless consent_vendors contains vendor", "notes": ""}]
+        build_audit_xlsx.build_workbook(self.spec, self.out)
+        ws = openpyxl.load_workbook(self.out)["Server-side"]
+        self.assertIn("incoming hits, then outgoing requests", ws["A1"].value)
+        self.assertEqual([ws.cell(2, c).value for c in (2, 6, 9)], ["Direction", "Destination", "Consent"])
+        self.assertEqual(ws["F4"].value, "api.vendor-example.com")
+        self.assertEqual(ws["I4"].value, "blocked unless consent_vendors contains vendor")
+        self.assertTrue(any("server to server" in str(c.value) for row in ws.iter_rows(min_row=5) for c in row if c.value))
 
     def test_live_test_sheet_one_cell_per_destination(self):
         self.spec["live_test"] = {"context": "Fresh session", "columns": ["Server", "Meta"],

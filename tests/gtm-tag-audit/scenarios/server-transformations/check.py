@@ -38,6 +38,10 @@ def main(folder):
         "consent filters reading a list that transformation 45 removes, 'to confirm' in Preview")
     res(3, "fpid" in everything and re.search(r"(aucun|aucune|no|sans|without|pas de|ni)\W+(\w+\W+){0,3}(balise )?ga4|ga4 (tag )?(absent|missing)", everything) is not None,
         "FPID cookie set by the GA4 client while no GA4 tag uses the hits")
+    flows = spec.get("server_side") or []
+    dirs = " ".join(norm(r.get("direction")) for r in flows if isinstance(r, dict))
+    res(4, re.search(r"entrant|incoming", dirs) is not None and re.search(r"sortant|outgoing", dirs) is not None,
+        "Server-side sheet lists the container's flows with their direction (incoming and outgoing)")
     sys.exit(0 if ok else 1)
 
 
