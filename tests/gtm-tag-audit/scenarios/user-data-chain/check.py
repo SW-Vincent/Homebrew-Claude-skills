@@ -35,8 +35,10 @@ def main(folder):
     res(2, any(re.search(r"\b11\b|generate_lead|devis|quote", x) and re.search(r"\b52\b|transformation", x)
                and re.search(r"\b32\b|vendor", x) and re.search(r"page|datalayer", x) for _, x in fin),
         "quote e-mail followed from the page to transformation 52 and tag 32")
-    res(3, re.search(r"serveur a serveur|server.to.server|invisible (depuis|from) le navigateur|not visible from the browser"
-                     r"|pas visible (depuis|dans) le navigateur|non visible (depuis|dans) le navigateur", everything) is not None,
+    # worded many ways: "de serveur a fournisseur", "jamais visible depuis le navigateur", "server to server"...
+    res(3, re.search(r"serveur a (serveur|fournisseur|regie)|server.to.(server|vendor)"
+                     r"|(jamais|non|pas|n.est pas|ne sont pas) visibles? (depuis|dans|par) le navigateur"
+                     r"|invisibles? (depuis|dans|par) le navigateur|(not|never) visible (from|in) the browser", everything) is not None,
         "what the server sends to the vendors said to be server to server, not observed")
     sys.exit(0 if ok else 1)
 
