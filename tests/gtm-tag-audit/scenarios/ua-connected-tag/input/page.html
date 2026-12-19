@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Accueil - Example Shop</title>
+<script src="/libraries/tarteaucitron/tarteaucitron.js"></script>
+<script>
+tarteaucitron.init({
+  "privacyUrl": "/politique-de-confidentialite",
+  "hashtag": "#tarteaucitron",
+  "cookieName": "tarteaucitron",
+  "orientation": "bottom",
+  "showAlertSmall": false,
+  "cookieslist": true,
+  "adblocker": false,
+  "AcceptAllCta": true,
+  "highPrivacy": true,
+  "handleBrowserDNTRequest": false,
+  "removeCredit": true,
+  "moreInfoLink": true,
+  "useExternalCss": false
+});
+/* Google Tag Manager (service "googletagmanager", catégorie APIs) */
+tarteaucitron.user.googletagmanagerId = 'GTM-XXXXXXX';
+(tarteaucitron.job = tarteaucitron.job || []).push('googletagmanager');
+/* Google Analytics (service "analytics" : charge analytics.js) */
+tarteaucitron.user.analyticsUa = 'UA-XXXXXXX-1';
+tarteaucitron.user.analyticsMore = function () { /* add here your optionnal ga.push() */ };
+(tarteaucitron.job = tarteaucitron.job || []).push('analytics');
+</script>
+</head>
+<body>
+<header><a href="/">Example Shop</a></header>
+<main>
+<h1>Bienvenue</h1>
+<form id="contact" action="/contact" method="post"><input type="email" name="email"><button>Envoyer</button></form>
+</main>
+<script>
+document.getElementById('contact').addEventListener('submit', function () {
+  window.dataLayer = window.dataLayer || [];
+  window.dataLayer.push({event: 'form_sent'});
+});
+</script>
+</body>
+</html>

@@ -1471,6 +1471,29 @@ def _mtm_config_summary(name, p, used_by, consent_tags):
             "setConsentGiven": p.get("setConsentGiven")}
 
 
+MTM_MODULE_SWITCH_RE = re.compile(r"(HeatmapSessionRecording|FormAnalytics|MediaAnalytics)(?:::|\.)(enable|disable)\b")
+
+
+def _mtm_switch_checks(tags, other_texts=()):
+    """A tracker module switched on by a tag and never switched off anywhere in the container: the tag holds
+    nothing back unless the module is off by default (references/families.md, family 1)."""
+    on, off = {}, set()
+    for t in tags:
+        for mod, act in MTM_MODULE_SWITCH_RE.findall(t.get("sig") or ""):
+            if act == "enable":
+                on.setdefault(mod, []).append(str(t["id"]))
+            else:
+                off.add(mod)
+    for txt in other_texts:
+        for mod, act in MTM_MODULE_SWITCH_RE.findall(txt or ""):
+            if act == "disable":
+                off.add(mod)
+    return ["Matomo module switched on by tag(s) %s (%s::enable) and never switched off in the container (no "
+            "%s::disable): the tag holds nothing back unless the instance turns the module off by default; "
+            "references/families.md, family 1, 'Consent that only switches on'" % (", ".join(ids), mod, mod)
+            for mod, ids in sorted(on.items()) if mod not in off]
+
+
 def _mtm_checks(tags, triggers, variables, consent_note_tags=None):
     """Mechanical checks on a normalised MTM container.
     tags: [{id, type, status, fire, block, delay, sig}], triggers: {id: {type, conds: [(key, desc, comparison, expected)]}},
@@ -1617,6 +1640,7 @@ def mtm_client(text, include_infra):
     nvars = [{"desc": _mtm_var_desc(v), "type": v.get("type"),
               "used_by": inline.get(_mtm_var_key(v), {"users": set()})["users"]} for v in d.get("variables", [])]
     checks = _mtm_checks(ntags, ntrig, nvars)
+    checks += _mtm_switch_checks(ntags, [json.dumps(d.get("variables", []))])
     tviews = [trig_view(k) for k in trig]
     m = re.search(r"var ignoreGtmDataLayer = (\w+); var activelySyncGtmDataLayer = (\w+)", text[:2000])
     meta = {"container_id": d.get("id"), "idsite": d.get("idsite"), "version_name": d.get("versionName"),
@@ -1689,6 +1713,7 @@ def mtm_export(d, include_infra):
     nvars = [{"desc": "%s [%s]" % (v.get("name"), v.get("type")), "type": v.get("type"),
               "used_by": users.get(v.get("name"), set())} for v in d.get("variables", [])]
     checks = _mtm_checks(ntags, ntrig, nvars)
+    checks += _mtm_switch_checks(ntags, [json.dumps(d.get("variables", []))])
     meta = {"container_id": d.get("idcontainer"), "idsite": d.get("idsite"), "container_name": d.get("name"),
             "revision": d.get("revision"), "version": d.get("version"), "tags_total": len(tags),
             "triggers": len(trig), "variables": len(variables),

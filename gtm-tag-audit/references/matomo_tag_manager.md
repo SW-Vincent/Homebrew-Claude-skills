@@ -146,6 +146,12 @@ event Y". The script's `Matomo` line gives it for each configuration variable (`
 `meta.matomo_configs` of the view), with the tracker modules turned on and the tags that use it; a
 `CustomHtml` tag that calls Matomo consent methods is listed on the `Consent` line.
 
+**Tracker modules.** A configuration with `bundleTracker` embeds matomo.js and the trackers of the
+plugins active on the instance: Heatmap & Session Recording starts by itself and needs
+`HeatmapSessionRecording::disable` before the tracker to wait for consent (an `enable` alone holds
+nothing back); Form and Media Analytics collect without a tag. Detail, witness for the live check and
+verdicts: `families.md`, family 1, "Consent that only switches on".
+
 **Asterisk.** If `requireConsent` and `requireCookieConsent` are both false and no tag drives
 consent, do not write "Matomo measures without consent": the CMP may block the MTM container (or
 the Matomo script) from loading until consent is given, which the container does not show. Write
