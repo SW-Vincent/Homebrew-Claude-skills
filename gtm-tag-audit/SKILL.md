@@ -310,7 +310,8 @@ searched for the requests it initiated. Then apply three rules.
 - **Leftovers**: an **active Universal Analytics** tag, in a container, the page or the CMP, is "to
   decide" (kept on purpose or not; they often are), and the finding says what removing it cuts:
   Google no longer processes its data, but it can still load `analytics.js`, set cookies and load a
-  connected GA4, so what it does in the browser is observed, never assumed (`references/families.md`).
+  connected GA4 (even the container's own GA4: then removing it cuts GA4 for visitors who accept only
+  that line), so what it does in the browser is observed, never assumed (`references/families.md`).
   When it runs before consent, family 1 sets the verdict. **Every other leftover** is "to watch",
   action: clean up: paused tags (Universal Analytics included) whose trigger still exists, a `__gas`
   variable without `__ua` tag, expired MTM tags, never-launched Tag Commander tags, listeners,
