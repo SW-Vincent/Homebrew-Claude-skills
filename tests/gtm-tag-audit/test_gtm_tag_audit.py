@@ -1180,6 +1180,77 @@ class TestReadShopify(unittest.TestCase):
         old_google = '{"config":"{\\"pixel_id\\":\\"GT-XXXXXXX\\",\\"gtag_events\\":[]}"}'
         self.assertEqual(self.r.app_vendor(old_google), "Google & YouTube")
 
+    def test_app_recognition_by_app_id_then_configuration(self):
+        self.assertEqual(self.r.app_vendor('{"accountID":"AbCdEf"}', 123074), "Klaviyo")
+        self.assertEqual(self.r.app_vendor('{"pixelCode":"X"}', "4383523"), "TikTok")
+        self.assertEqual(self.r.app_vendor('{"accountID":"AbCdEf","webPixelConfig":"x"}', 999), "Klaviyo (to confirm)")
+        self.assertEqual(self.r.app_vendor('{"swymApiEndpoint":"https://x"}'), "Swym (to confirm)")
+        self.assertIsNone(self.r.app_vendor('{"shopId":"1"}', 999))
+        # a wishlist app serves the app itself: listed with the other apps, not as a scattered tracker
+        page = copy.deepcopy(self.page)
+        page["pixels"].append({"id": "9", "type": "APP", "vendor": "Swym", "app_id": 1350849, "purposes": []})
+        found = self.r.cross_check(page, [], None)
+        self.assertIn("Shopify app Swym (wishlist)", [f for f in found if "other app" in f["what"]][0]["sources"])
+        self.assertNotIn("Shopify app Swym", [f for f in found if "scattered" in f["what"]][0]["sources"])
+
+    def test_async_load_app_scripts(self):
+        html = ('<script src="https://cdn.shopify.com/x.js"></script><script>(function() { var isLoaded = false;'
+                ' function asyncLoad() { if (isLoaded) return; isLoaded = true; var urls = ['
+                '"https:\\/\\/widget.reviews-app.example\\/a.js?shop=s","https:\\/\\/widget.reviews-app.example\\/b.js",'
+                '"https:\\/\\/cdn.mail-app.example\\/t.js"]; for (var i = 0; i < urls.length; i++) {} };})();</script>')
+        page = self.r.read_page(html)
+        self.assertEqual(page["async_load"], {"count": 3, "hosts": ["cdn.mail-app.example", "widget.reviews-app.example"]})
+        f = [f for f in self.r.cross_check(page, [], None) if "asyncLoad" in f["what"]][0]
+        self.assertTrue(f["what"].startswith("3 app script(s)"))
+        self.assertIsNone(self.r.read_page("<html></html>")["async_load"])
+
+    def test_sandbox_reads_against_what_the_pixel_creates(self):
+        code = ("analytics.subscribe('product_viewed', (event) => { window.dataLayer.push({ event: 'product_viewed',"
+                " data: event.data, client_id: event.clientId, 'page_title': x }); });\n"
+                "window.shopName = 'x';\n"
+                "j.src='https://www.googletagmanager.com/gtm.js?id='+i;")
+        px = self.r.read_pixel(code)
+        self.assertEqual(px["datalayer_pushes"], [{"event": "product_viewed", "keys": ["event", "data", "client_id", "page_title"]}])
+        self.assertEqual(px["globals_set"], ["shopName"])
+        client = {"tags": [{"id": "5", "params": {"html": "<script>dataLayer.push({extra_key: 1})</script>"}}],
+                  "variables": [{"id": "m1", "type": "__v", "reads": "dataLayer:clientId"},
+                                {"id": "m2", "type": "__v", "reads": "dataLayer:data.productVariant.sku"},
+                                {"id": "m3", "type": "__j", "reads": "JS variable:data.productVariant.product.vendor"},
+                                {"id": "m4", "type": "__j", "reads": "JS variable:Shopify.currency.active"},
+                                {"id": "m5", "type": "__j", "reads": "JS variable:document.title"},
+                                {"id": "m6", "type": "__j", "reads": "JS variable:shopName"},
+                                {"id": "m7", "type": "__v", "reads": "dataLayer:extra_key"},
+                                {"id": "m8", "type": "__v", "reads": "dataLayer:gtm.elementUrl"}]}
+        found = self.r.sandbox_read_checks({"gtm_in_page": []}, [px], client)
+        self.assertEqual([(f["variable"], f.get("key") or f.get("global")) for f in found],
+                         [("m1", "clientId"), ("m3", "data.productVariant.product.vendor"), ("m4", "Shopify.currency.active")])
+        self.assertEqual(found[0]["pushed_instead"], ["client_id"])
+        self.assertIn("a Data Layer variable reads it", found[1]["what"])
+        self.assertIn("page globals", found[2]["what"])
+        # export form: the variable's name and its params
+        export = {"tags": [], "variables": [{"name": "DL - client", "type": "v", "params": {"name": "clientId"}}]}
+        self.assertEqual(self.r.sandbox_read_checks({}, [px], export)[0]["variable"], "DL - client")
+        # the container is also in the page: page globals and keys exist, nothing to say
+        self.assertEqual(self.r.sandbox_read_checks({"gtm_in_page": ["GTM-XXXXXXX"]}, [px], client), [])
+        # the scenario's pixel pushes every key its container reads: no finding
+        self.assertEqual(self.r.sandbox_read_checks(self.page, [self.pixel], self.view), [])
+
+    def test_consent_mode_mapping_from_the_pixel(self):
+        code = ("gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', wait_for_update: 500 });\n"
+                "gtag('consent', 'update', { ad_storage: cp.marketingAllowed ? 'granted' : 'denied',"
+                " ad_user_data: cp.saleOfDataAllowed ? 'granted' : 'denied',"
+                " ad_personalization: (cp.marketingAllowed && cp.saleOfDataAllowed) ? 'granted' : 'denied',"
+                " analytics_storage: 'granted' });")
+        px = self.r.read_pixel(code)
+        upd = {x["type"]: x["follows"] for x in px["consent"]["consent_map"] if x["mode"] == "update"}
+        self.assertEqual(upd["ad_user_data"], ["saleOfDataAllowed"])
+        self.assertEqual(upd["ad_personalization"], ["marketingAllowed", "saleOfDataAllowed"])
+        whats = [f["what"] for f in self.r.consent_map_checks([px])]
+        self.assertEqual(len(whats), 2)
+        self.assertIn("ad_user_data from saleOfDataAllowed, not from marketingAllowed", whats[0])
+        self.assertIn("analytics_storage to granted whatever", whats[1])
+        self.assertEqual(self.r.consent_map_checks([self.pixel]), [])   # the scenario's mapping is the expected one
+
     def test_consent_tool_signatures_not_cookie_lists(self):
         html = ('<script>var s={"cookies":[{"name":"axeptio_cookies"}],"blocklist":["static.axept.io"]};</script>'
                 '<script src="https://sdk.privacy-center.org/loader.js"></script>')
@@ -1305,6 +1376,12 @@ class TestMtmExtraction(unittest.TestCase):
         self.assertEqual(ec._settings_table(export_form), {"debug_mode": "true"})
         cut = "[list,[map,parameter,item_name,parameterValue,{{JS:x[m11]}}],[map,parameter,value,parameterValue,{{J\u2026"
         self.assertEqual(set(ec._settings_table(cut)), {"item_name", "value"})
+        # client code keeps settings tables whole: a long table still shows its last key (here the currency)
+        scen = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scenarios", "shopify-sandbox-reads", "input", "gtm.js")
+        view = extract(scen)[1]
+        t11 = [t for t in view["tags"] if t["id"] == "11"][0]
+        self.assertIn("currency", ec._settings_table(t11["params"]["eventSettingsTable"]))
+        self.assertFalse([c for c in view["checks"] if "without currency" in c])
         rows[0]["params"]["configSettingsTable"] = "[list,[map,parameter,send_page_view,parameterValue,false]]"
         self.assertNotIn("page view sent twice", "\n".join(ec.google_tag_checks(rows)))
         perms = ec.template_permissions({"inject_script": {"urls": ["https://cdn.example.org/*"]},

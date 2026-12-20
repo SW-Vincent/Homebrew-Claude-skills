@@ -55,6 +55,14 @@
       "source": "Client code",
       "generated": "2026-01-15",
       "limits": "Per-tag consent categories not visible (separate privacy module). Custom-event triggers unnamed. No interface export available."
+    },
+    {
+      "platform": "Site",
+      "container": "www.example-shop.com (home page)",
+      "version": "",
+      "source": "Page HTML",
+      "generated": "2026-01-15",
+      "limits": "Read for the consent tool, the containers it loads and the tags hard-coded outside them. One page, before any consent choice."
     }
   ],
   "kpis": [

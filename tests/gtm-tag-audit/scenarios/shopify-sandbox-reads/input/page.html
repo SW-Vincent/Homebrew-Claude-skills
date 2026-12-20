@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Example Shop</title>
+<!-- Anonymised example of a Shopify storefront page: only the parts the audit reads are kept. -->
+<script>var Shopify = Shopify || {};
+Shopify.shop = "example-shop.myshopify.com";
+Shopify.country = "FR";
+Shopify.currency = {"active":"EUR","rate":"1.0"};
+</script>
+<link rel="stylesheet" href="https://cdn.shopify.com/s/files/1/0000/0000/t/1/assets/base.css">
+<script id="web-pixels-manager-setup">(function(){var wpmLoader=function(){/* Shopify's loader, omitted */};wpmLoader({shopId: 1,storefrontBaseUrl: "https://www.example-shop.com",extensionsBaseUrl: "https://extensions.shopifycdn.com/cdn/shopifycloud/web-pixels-manager",surface: "storefront-renderer",webPixelsConfigList: [{"id": "1000000001", "configuration": "{\"config\": \"{\\\"google_tag_ids\\\": [\\\"G-XXXXXXXXXX\\\", \\\"AW-000000000\\\", \\\"GT-XXXXXXX\\\"], \\\"target_country\\\": \\\"FR\\\"}\"}", "eventPayloadVersion": "v1", "runtimeContext": "OPEN", "scriptVersion": "0000000000000000000000000000aaaa", "type": "APP", "apiClientId": 1780363, "privacyPurposes": []}, {"id": "1000000003", "configuration": "{\"accountID\": \"AbC123\", \"webPixelConfig\": \"{\\\"enableAddedToCartEvents\\\": true}\"}", "eventPayloadVersion": "v1", "runtimeContext": "STRICT", "scriptVersion": "0000000000000000000000000000cccc", "type": "APP", "apiClientId": 123074, "privacyPurposes": ["ANALYTICS", "MARKETING", "SALE_OF_DATA"]}, {"id": "1000000004", "configuration": "{\"swymApiEndpoint\": \"https://swymstore-v3free-01.example.net\", \"swymTier\": \"v3free-01\", \"enableJourneyCollect\": \"true\"}", "eventPayloadVersion": "v1", "runtimeContext": "STRICT", "scriptVersion": "0000000000000000000000000000dddd", "type": "APP", "apiClientId": 1350849, "privacyPurposes": ["ANALYTICS", "MARKETING", "PREFERENCES"]}, {"id": "2000000001", "eventPayloadVersion": "1", "runtimeContext": "LAX", "scriptVersion": "17", "type": "CUSTOM", "privacyPurposes": [], "name": "GTM"}, {"id": "shopify-app-pixel", "configuration": "{}", "eventPayloadVersion": "v1", "runtimeContext": "STRICT", "scriptVersion": "0001", "apiClientId": "shopify-pixel", "type": "APP", "privacyPurposes": ["ANALYTICS", "MARKETING"]}, {"id": "shopify-custom-pixel", "eventPayloadVersion": "v1", "runtimeContext": "LAX", "scriptVersion": "0001", "apiClientId": "shopify-pixel", "type": "CUSTOM", "privacyPurposes": ["ANALYTICS", "MARKETING"]}],isMerchantRequest: false,initData: {"shop":{"name":"Example Shop","countryCode":"FR"}}},"https://www.example-shop.com/cdn","0000example0000hash",{"modern":"","legacy":""},{"shopId":"1","storefrontBaseUrl":"https:\/\/www.example-shop.com","hashVersion":"0000example0000hash","publish":"custom"});})();</script>
+<script async src="https://www.example-shop.com/cdn/shopifycloud/privacy-banner/storefront-banner.js"></script>
+<style>#shopify-pc__banner { position: fixed; }</style>
+<script>(function() {
+  var isLoaded = false;
+  function asyncLoad() {
+    if (isLoaded) return;
+    isLoaded = true;
+    var urls = ["https:\/\/widget.reviews-example.com\/loader.js?shop=example-shop.myshopify.com","https:\/\/widget.reviews-example.com\/box.js?shop=example-shop.myshopify.com","https:\/\/cdn.feed-example.com\/feed.js?shop=example-shop.myshopify.com","https:\/\/plugin.mail-example.com\/tracker.js?shop=example-shop.myshopify.com"];
+    for (var i = 0; i < urls.length; i++) {
+      var s = document.createElement('script');
+      s.type = 'text/javascript';
+      s.async = true;
+      s.src = urls[i];
+      var x = document.getElementsByTagName('script')[0];
+      x.parentNode.insertBefore(s, x);
+    }
+  };
+  if(window.attachEvent) {
+    window.attachEvent('onload', asyncLoad);
+  } else {
+    window.addEventListener('load', asyncLoad, false);
+  }
+})();</script>
+</head>
+<body><main>Home</main></body>
+</html>
