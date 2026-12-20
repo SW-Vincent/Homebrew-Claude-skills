@@ -345,26 +345,27 @@ identifiers, URL, user data, without the server's consent filtering), even with 
 blocked** test (`references/live_check.md`), method in `references/server_side_user_data_consent_apis.md`
 section 2.
 
-### 5. Server-side: variable scope
-A server container has no page scope: it handles each hit on its own and knows only what that hit
-carries. **First know the transport tag and the utility tags completely**: every parameter the
-transport carries (configuration and shared event parameters), the variable behind each and what
-it holds at each firing, computed from the utility code (Step 3); event tags inherit the shared
-parameters as they stood at the transport's last firing.
-- **Page views re-sent per vendor**: a utility script may re-send the page view each time vendors
-  are accepted on the page, so that each newly accepted vendor gets it once. That needs two lists:
-  an **update list** (vendors added by the latest change: no vendor gets the page view twice) and a
-  **cumulative list** (full consent at the time of the hit: decides any event or conversion). With
-  both, no ambiguity and no finding. With the cumulative list alone (the common case), vendors that
-  already had the page view can get it again: duplicates, "to confirm". With the update list alone
-  (rarer), events carry only the latest change. Client-side content is established, server use is
-  likely.
-- **Re-sends the browser makes by itself**: when Consent Mode turns to granted, the Google tag can
-  re-send a pending page view with the parameters of the moment; if the server filters a vendor on
-  Consent Mode rather than on the update list, that vendor gets the page view twice (test: accept
-  in two successive choices on one page).
-- **A reload by a utility tag** (on a consent withdrawal) is a real page load, not a duplicate in
-  itself, under three conditions (detail in `references/families.md`).
+### 5. Variable scope: what a value holds when the tag reads it
+**Page.** A value pushed to the data layer stays until it is overwritten or the page reloads (GTM
+merges objects, MTM keeps each key; Tag Commander's `tc_vars` is a global the site rewrites or not).
+A tag fired on an event that can repeat without a reload (form cleared after success, single-page
+navigation, steps, add to cart) and reading a key that some pushes leave out reads the previous
+value: "to confirm", "to fix" when the site code shows both the left-out key and the repeat. Event
+tags inherit the shared parameters as they stood at the transport tag's last firing. A default
+value on the variable does not help (detail and fixes in `references/families.md`).
+**Server.** A server container has no page scope: it handles each hit on its own and knows only
+what it carries. **First know the transport tag and the utility tags completely**: every parameter
+the transport carries, the variable behind each and what it holds at each firing (Step 3).
+- **Page views re-sent per vendor** (each time vendors are accepted on the page) need two lists:
+  an **update list** (vendors added by the latest change: no page view twice) and a **cumulative
+  list** (full consent at the hit: decides events and conversions). Both: no finding. Cumulative
+  alone (common): duplicates, "to confirm" (client side established, server use likely). Update
+  alone (rarer): events carry only the latest change.
+- **Re-sends the browser makes by itself** (the Google tag re-sends a pending page view when Consent
+  Mode turns granted) duplicate the page view for a vendor the server filters on Consent Mode rather
+  than on the update list (test: accept in two successive choices on one page).
+- **A reload by a utility tag** (on a withdrawal) is a real page load, not a duplicate in itself,
+  under three conditions (`references/families.md`).
 A behaviour that still looks ambiguous after reading is a lead for a test, not a verdict.
 
 ### 6. Configuration errors the container proves

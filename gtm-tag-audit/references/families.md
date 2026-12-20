@@ -210,7 +210,33 @@ GTM compares an unset Data Layer variable as the text "undefined": "matches RegE
 equal ''" or "contains" a letter of "undefined" are true for it (`gtm.md`, Unset variables). Fix: a
 default value (empty) on the variable, or a condition that excludes `undefined`.
 
-## 5. Server-side: variable scope
+## 5. Variable scope: what a value holds when the tag reads it
+
+### On the page: values that outlive their push
+GTM copies each pushed key into its data model and keeps it until a later push overwrites it or the
+page reloads; objects and arrays are merged key by key (Version 2 Data Layer variables read that
+merged model). A key some pushes leave out on purpose (`product` only when `solution_type` is
+"Software") therefore keeps its last value on a later push without it. That only matters when the
+event can come back on the same page: a form cleared after success without a reload, single-page
+navigation, a multi-step form, repeated add-to-cart or list views. Verified on a real container: a
+second `form_submit` without `product` read the first one's `product`; a reload cleared it.
+- Signal: a tag on such an event reads a Data Layer variable whose key the site pushes only under a
+  condition; or an ecommerce event pushed without clearing the previous `ecommerce` object first
+  (Google's guide pushes `{ecommerce: null}` before each one: otherwise `items` from a list view can
+  merge into a later event).
+- Verdict: "to confirm" from the container alone (it cannot see the pushes); "to fix" when the site
+  code shows both the conditional key and the repeat without a reload.
+- Fixes: the site pushes the key with `undefined` (or `null`) when it does not apply, if the spec
+  allows it; or a variable that returns the key only when the key that drives it says so (`product`
+  only when `solution_type` is "Software"); `{ecommerce: null}` before each ecommerce push. A default
+  value on the variable does not help: it applies only while the key has never been pushed on the page.
+- Other tools: Matomo Tag Manager's data layer keeps each pushed key the same way (an object pushed
+  again replaces the old one, no merge); Tag Commander reads `tc_vars`, a global object, as it
+  stands when the tag runs: it keeps whatever the site last wrote there.
+- Event tags inherit the shared parameters of the Google tag as they stood at its last firing: the
+  same question, asked of the transport (next sections).
+
+### On the server: no page scope
 
 ### The two consent lists
 A common pattern carries two consent lists, each answering its own need:

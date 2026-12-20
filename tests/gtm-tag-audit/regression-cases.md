@@ -164,3 +164,8 @@ its folder name here.
     (they keep their own settings); the gallery Meta template's consent field is translated (fbq consent grant before
     init unless exactly false); URL passthrough and Meta's Limited Data Use left off are no longer listed as consent
     signals, other false values stay. Unit test.
+45. A data layer value that outlives its push (issue #36, real audit of 2026-12-18): a key some pushes leave
+    out keeps its previous value in GTM's data model on a later event of the same page (form cleared without
+    a reload); family 5 now covers the page as well as the server; "to fix" when the site code shows both the
+    left-out key and the repeat; a default value on the variable is not the fix. Scenario
+    `datalayer-persistence`.

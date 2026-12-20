@@ -120,7 +120,7 @@ available, read it as its own container, then confront the two. The script recog
   the web side). Other vendors' tags are usually gated by blocking triggers that read a consent list sent
   as a parameter (an event data variable): the script lists them under `Consent`. Check, per tag, which list
   it reads: a page view tag reads the update list (otherwise a vendor can receive the same page view
-  twice), an event or conversion the cumulative list (family 5, `families.md` section 5).
+  twice), an event or conversion the cumulative list (family 5, `families.md` section 5, on the server).
 - **Variables.** A GA4 custom parameter arrives in the event data under its own name; a query parameter
   variable (`qp`) of that name probably stays empty, since the request carries it as `ep.<name>`: read
   such parameters with an event data variable (`ed`), and confirm in the server preview*.

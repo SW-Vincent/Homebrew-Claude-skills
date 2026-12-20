@@ -1,0 +1,38 @@
+<!-- Page /contact of example-shop.com, as given by the client's developer (form part only). -->
+<form id="contact-form">
+  <select name="solution_type" id="solution_type">
+    <option value="Software">Software</option>
+    <option value="Training">Training</option>
+    <option value="Consulting">Consulting</option>
+  </select>
+  <select name="product" id="product"><!-- shown only when solution_type is Software -->
+    <option value="crm">CRM</option>
+    <option value="erp">ERP</option>
+  </select>
+  <input name="email" type="email" required>
+  <button type="submit">Send</button>
+</form>
+<div id="thanks" hidden>Thank you! <button id="another">Send another request</button></div>
+<script>
+  var form = document.getElementById('contact-form');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    fetch('/api/contact', {method: 'POST', body: new FormData(form)})
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        var data = {event: 'form_submit', form_id: 'contact', lead_id: res.leadId,
+                    solution_type: form.solution_type.value};
+        // Spec: product is sent only for Software requests; for the others the key is left out (not empty).
+        if (form.solution_type.value === 'Software') { data.product = form.product.value; }
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push(data);
+        form.reset();                       // the page is not reloaded
+        form.hidden = true;
+        document.getElementById('thanks').hidden = false;
+      });
+  });
+  document.getElementById('another').addEventListener('click', function () {
+    document.getElementById('thanks').hidden = true;
+    form.hidden = false;                    // a second request from the same page
+  });
+</script>
