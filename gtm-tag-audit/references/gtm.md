@@ -110,6 +110,14 @@ as marketing consent is not there.
 - `runtime`: sandboxed code of the templates (hard-coded strings, domains).
 - `security_groups`: which functions are "customScripts" (`__html`, `__jsm`) and which are Google's.
 
+### Values that stay in the data model
+A key pushed to the data layer stays in GTM's data model until a later push overwrites it or the
+page reloads, and objects are merged key by key: a Data Layer variable can read a value pushed for
+an earlier event of the same page. It matters for keys some pushes leave out and for events that
+repeat without a reload (families.md, family 5, "On the page"). To check it on a page:
+`google_tag_manager['GTM-XXXXXXX'].dataLayer.get('key')` returns what a Version 2 Data Layer
+variable reads at that moment.
+
 ### Unset variables in conditions
 A Data Layer variable with no default value that is not set yet is compared as the text
 "undefined" in trigger and blocker conditions: "matches RegEx `.+`", "does not equal ''" or
