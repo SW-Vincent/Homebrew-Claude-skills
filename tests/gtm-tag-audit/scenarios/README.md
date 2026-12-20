@@ -18,6 +18,11 @@ run by a model in a fresh conversation, or by agents with no context, never by t
    wrong too (a finding saying "this is not a duplicate" once failed the duplicate check).
 4. Then read `expected.md`, "Judged by a reader", on at least one output per scenario.
 
+## Inputs
+A scenario's input never reuses the container that `references/example_spec.json` describes: the skill points every
+run to that spec, so a run could copy its names and findings instead of reading the input (issue #26). A unit test
+checks it.
+
 ## Writing checks and reading what the runs say
 
 Rules from 2026-12-17, after a day where the checks themselves produced most of the failures:
