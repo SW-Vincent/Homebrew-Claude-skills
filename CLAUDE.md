@@ -17,7 +17,7 @@ Skills are written in English; what a skill produces follows the user's language
 - No `Claude-Session` line in commit messages.
 
 ## Before publishing a change
-1. Unit tests: `python -m unittest discover -s tests/<skill>` (81 for gtm-tag-audit). Run after any script change.
+1. Unit tests: `python -m unittest discover -s tests/<skill>` (82 for gtm-tag-audit). Run after any script change.
 2. Scenarios, when the skill has them (`tests/<skill>/scenarios/`): old version (as on `main`) and new one, at
    least two runs each, by agents with no context, then `compare_runs.py`; method and cost in that folder's
    README. Do not lose a case that already passed, nor one listed in `tests/<skill>/regression-cases.md`.

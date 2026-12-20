@@ -159,3 +159,8 @@ its folder name here.
 43. Variables nothing uses in client code (built-in types left out: compiled when enabled); a DOM element
     variable tested with `.+` noted like an unset Data Layer variable; optional Tags columns `vendor_id` and
     `consent`. Unit tests.
+44. Script output noise (issue #22, real pre-audits of 2026-12-16): Google tag settings without destination are
+    container-wide and apply to the destination tags' destinations, not to Google tags loaded by a Google tag tag
+    (they keep their own settings); the gallery Meta template's consent field is translated (fbq consent grant before
+    init unless exactly false); URL passthrough and Meta's Limited Data Use left off are no longer listed as consent
+    signals, other false values stay. Unit test.
