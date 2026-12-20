@@ -690,6 +690,21 @@ class Workbook(unittest.TestCase):
         build_audit_xlsx.build_workbook(fr, self.out)
         self.assertIn("Synthèse", openpyxl.load_workbook(self.out).sheetnames)
 
+    def test_example_spec_shares_nothing_with_the_scenarios(self):
+        """Issue #26: the example spec describes a container of its own, so a scenario run cannot copy its answers
+        from it (tag names, hosts, findings)."""
+        gtm = [t for t in self.spec["tags"] if t["platform"] == "GTM"]
+        marks = [t["name"] for t in gtm] + ["data.example-shop.com", "order.total_display", "product-sku"]
+        scen = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scenarios")
+        for root, _, files in os.walk(scen):
+            if os.path.basename(root) != "input" and "/input" not in root:
+                continue
+            for f in files:
+                text = read(os.path.join(root, f))
+                for m in marks:
+                    self.assertNotIn(m, text, "%s in %s" % (m, os.path.join(root, f)))
+        self.assertEqual(sorted(t["id"] for t in gtm), sorted(["3", "5", "6", "8", "9", "11", "12", "14"]))
+
     def test_server_side_sheet_only_when_asked(self):
         build_audit_xlsx.build_workbook(self.spec, self.out)
         wb = openpyxl.load_workbook(self.out)
@@ -930,7 +945,8 @@ class TestMergeViews(unittest.TestCase):
         self.assertEqual(merge_views.merge(c, e)["merge_report"]["consent_mismatch"], [])
 
     def test_pre_audit_spec_carried_forward(self):
-        spec = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
+        # the spec of the example container (the workbook's example spec describes another container, issue #26)
+        spec = json.loads(read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "example_container_spec.json")))
         for t in spec["tags"]:
             if t["platform"] == "GTM":
                 t["name"] = "(unnamed) " + t["name"]

@@ -4,27 +4,27 @@
   "subtitle": "Fictional example: 3 tools side by side (GTM, Matomo Tag Manager, Tag Commander), sources of different kinds",
   "method_note": "Method: static reading of the containers (tags, triggers, blockers, scopes). GTM read from an interface export, Matomo Tag Manager and Tag Commander read from the client code. To be confirmed in the Preview/Debug mode of each tool on the live site.",
   "scope_limits": [
-    "Read in full: the GTM interface export, the Matomo Tag Manager and Tag Commander client code (inactive Matomo tags are not visible).",
-    "Not read: the server container behind sgtm.example-shop.com; what it relays is not visible.",
-    "Not tested on the live site: consent states, purchase funnel."
+    "Read in full: the GTM interface export (version 34), the Matomo Tag Manager and Tag Commander client code (inactive Matomo tags are not visible).",
+    "Not read: the server container behind data.example-shop.com; what it relays is not visible.",
+    "Not tested on the live site: consent states, product templates, purchase funnel."
   ],
   "summary_findings": [
     {
-      "finding": "GTM tag 60 (Display network) can never fire: its blocker covers its own trigger.",
+      "finding": "GTM tag 8 (Pinterest checkout) sends the order total as text with a currency sign: Pinterest cannot read the value.",
       "verdict": "to fix",
-      "action": "Negate the consent condition of the blocker.",
+      "action": "Send the numeric total and the currency separately (developer, then GTM).",
       "ref": 1
     },
     {
-      "finding": "The Matomo page view is sent twice (two tags on the same trigger).",
+      "finding": "The Matomo page view is sent twice (GTM tag 9 and MTM tag 202, same site).",
       "verdict": "to fix",
-      "action": "Remove one of the two tags.",
+      "action": "Remove the GTM tag, keep the MTM one (subject to consent).",
       "ref": 2
     },
     {
-      "finding": "The Meta pixel misses the first consented page view.",
+      "finding": "GTM tag 12 (TikTok InitiateCheckout) fires on every click on a checkout link, not when the checkout starts.",
       "verdict": "to fix",
-      "action": "Add a trigger on the CMP consent event, once per page.",
+      "action": "Fire it on the begin_checkout event of the data layer.",
       "ref": 3
     }
   ],
@@ -35,7 +35,7 @@
     {
       "platform": "GTM",
       "container": "GTM-XXXXXXX",
-      "version": "12",
+      "version": "34",
       "source": "Interface export",
       "generated": "2026-01-15",
       "limits": "Names, triggers and blockers available. Infrastructure tags (listeners) do not exist in an export and are excluded from the inventory."
@@ -68,11 +68,11 @@
   "kpis": [
     {
       "label": "GA4 present",
-      "value": "YES: G-XXXXXXXXXX (GTM, tags 20 and 21)"
+      "value": "YES: G-XXXXXXXXXX (GTM, tags 5 and 6)"
     },
     {
       "label": "Google Consent Mode (GTM)",
-      "value": "Mixed: Advanced for GA4 (tags 20 and 21), Basic for Google Ads (tag 30)"
+      "value": "v2, default set by tag 3, update by the CMP's own script: Advanced for GA4, ad vendors gated on the CMP's advertising group"
     },
     {
       "label": "Matomo: consent required (configMtm)",
@@ -88,93 +88,84 @@
     },
     {
       "label": "Duplicate deployments across platforms",
-      "value": "2 (Meta Pixel, Matomo page view)"
+      "value": "1 (Matomo page view)"
     },
     {
       "label": "Server-side tagging (GTM)",
-      "value": "YES: sgtm.example-shop.com receives the GA4 hits (tags 20 and 21)*"
+      "value": "YES: data.example-shop.com receives the GA4 hits (tags 5 and 6)*"
     }
   ],
   "categories": [
     "Google Analytics 4",
     "Google Ads",
     "Meta (Facebook)",
+    "Pinterest",
+    "TikTok",
+    "Criteo",
     "Display network",
     "LinkedIn",
     "Matomo",
+    "Behaviour analytics",
     "Consent (CMP)",
     "To identify"
   ],
   "tags": [
     {
       "platform": "GTM",
-      "id": "10",
-      "name": "CMP - Consent initialization",
+      "id": "3",
+      "name": "Consent defaults - CMP v2",
       "category": "Consent (CMP)",
       "technical_type": "Custom HTML (html)",
-      "data_sent": "gtag('consent','default'): ad_storage and analytics_storage = denied, wait_for_update 500 ms",
+      "data_sent": "gtag('consent','default'): ad_storage, ad_user_data, ad_personalization and analytics_storage = denied, wait_for_update 500 ms",
       "trigger": "Consent Initialization - All Pages (CONSENT_INIT)",
       "blocker": "",
       "scope": "",
       "status": "Active",
-      "notes": "Consent Mode Default only. No Update tag in the container."
+      "notes": "Default only: the update is sent by the CMP's own script (its Google Consent Mode option), outside the container."
     },
     {
       "platform": "GTM",
-      "id": "20",
-      "name": "Google tag - GA4",
+      "id": "5",
+      "name": "Google tag - main property",
       "category": "Google Analytics 4",
       "technical_type": "Google tag (googtag)",
       "data_sent": "GA4 configuration, measurement ID G-XXXXXXXXXX",
-      "trigger": "All Pages (PAGEVIEW)",
+      "trigger": "Initialization - All Pages (INIT)",
       "blocker": "",
       "scope": "",
       "status": "Active",
-      "notes": "No consent condition: fires before the user's choice (Advanced). Hits sent to the server container sgtm.example-shop.com (server_container_url): what the server forwards is not visible here*."
+      "notes": "No consent condition (Advanced). Hits sent to the server container data.example-shop.com (server_container_url): what the server forwards is not visible here*."
     },
     {
       "platform": "GTM",
-      "id": "21",
-      "name": "GA4 - Purchase event",
+      "id": "6",
+      "name": "GA4 - order completed",
       "category": "Google Analytics 4",
       "technical_type": "GA4 event (gaawe)",
-      "data_sent": "purchase event to G-XXXXXXXXXX",
-      "trigger": "CE - purchase (custom event purchase)",
+      "data_sent": "purchase to G-XXXXXXXXXX, e-commerce data from the data layer (transaction_id, value, currency, items)",
+      "trigger": "CE - purchase",
       "blocker": "",
       "scope": "",
       "status": "Active",
-      "notes": "No consent condition. Routed to the server container through Google tag 20."
+      "notes": "Routed to the server container through Google tag 5."
     },
     {
       "platform": "GTM",
-      "id": "30",
-      "name": "Google Ads - Purchase conversion",
-      "category": "Google Ads",
-      "technical_type": "Google Ads conversion (awct)",
-      "data_sent": "Conversion AW-000000000, label XXXXXXXXXXXX, value = dataLayer ecommerce.value",
-      "trigger": "CE - purchase + marketing consent (event purchase AND cookie cmp_consent contains marketing:true)",
+      "id": "8",
+      "name": "Pinterest - Checkout",
+      "category": "Pinterest",
+      "technical_type": "Custom HTML (html)",
+      "data_sent": "pintrk('track','checkout') with value = DLV order.total_display (\"49,90 €\"), order_id",
+      "trigger": "CE - purchase + advertising group granted",
       "blocker": "",
       "scope": "",
       "status": "Active",
-      "notes": "Gated by a trigger condition on the CMP cookie (Basic behaviour)."
+      "notes": "ANOMALY: value is a formatted text with a currency sign, not a number; no currency field."
     },
     {
       "platform": "GTM",
-      "id": "40",
-      "name": "Meta Pixel - Base",
-      "category": "Meta (Facebook)",
-      "technical_type": "Custom template (cvt_ABC12, Meta Pixel)",
-      "data_sent": "PageView, pixel 000000000000000",
-      "trigger": "All Pages (PAGEVIEW)",
-      "blocker": "Marketing consent denied (blocks as long as cmp_consent does not contain marketing:true)",
-      "scope": "",
-      "status": "Active",
-      "notes": "ANOMALY: gated on marketing consent but only evaluated at page view. On the page where consent is first given the tag does not fire: first page view and origin of the visit lost (to confirm with a test). The same pixel is also deployed through Tag Commander (tags 111 and 132): risk of double counting."
-    },
-    {
-      "platform": "GTM",
-      "id": "50",
-      "name": "Self-hosted Matomo - Page view",
+      "id": "9",
+      "name": "Matomo - Page view (old)",
       "category": "Matomo",
       "technical_type": "Custom HTML (html)",
       "data_sent": "trackPageView to analytics.example.org, site 1",
@@ -186,24 +177,37 @@
     },
     {
       "platform": "GTM",
-      "id": "60",
-      "name": "Display network - Pixel",
-      "category": "Display network",
-      "technical_type": "Custom HTML (html)",
-      "data_sent": "Image pixel pixel.display-network-example.net (e=view)",
-      "trigger": "CE - cmp_update + marketing granted (event cmp_update AND marketing:true)",
-      "blocker": "Blocker - marketing granted (any event AND marketing:true)",
+      "id": "11",
+      "name": "Criteo - Product view",
+      "category": "Criteo",
+      "technical_type": "Custom template (cvt_CRT01, Criteo OneTag)",
+      "data_sent": "viewItem, item = DOM element .product-sku (text)",
+      "trigger": "Page view - Page Path matches ^/products/ + advertising group granted",
+      "blocker": "",
       "scope": "",
       "status": "Active",
-      "notes": "ANOMALY: the blocker has the same condition as the trigger (marketing:true). Blocking always wins, so the tag can never fire."
+      "notes": "The product ID is read in the page: empty on templates without that element (to confirm)."
     },
     {
       "platform": "GTM",
-      "id": "70",
-      "name": "Legacy affiliate pixel",
-      "category": "To identify",
+      "id": "12",
+      "name": "TikTok - Initiate checkout",
+      "category": "TikTok",
+      "technical_type": "Custom HTML (html)",
+      "data_sent": "ttq.track('InitiateCheckout')",
+      "trigger": "Click - Just Links, Click URL contains /checkout + advertising group granted",
+      "blocker": "",
+      "scope": "",
+      "status": "Active",
+      "notes": "ANOMALY: every link to the checkout (header cart icon, mini-cart, cart page button) fires it."
+    },
+    {
+      "platform": "GTM",
+      "id": "14",
+      "name": "Hotjar - Tracking code",
+      "category": "Behaviour analytics",
       "technical_type": "Custom HTML (html), paused",
-      "data_sent": "Not determinable (paused tag)",
+      "data_sent": "Hotjar tracking code, site 0000000",
       "trigger": "All Pages (PAGEVIEW)",
       "blocker": "",
       "scope": "",
@@ -234,7 +238,7 @@
       "blocker": "",
       "scope": "",
       "status": "Active",
-      "notes": "ANOMALY: duplicate of GTM tag 50 (same server, same idSite)."
+      "notes": "ANOMALY: duplicate of GTM tag 9 (same server, same idSite)."
     },
     {
       "platform": "MTM",
@@ -299,7 +303,7 @@
       "blocker": "",
       "scope": "No condition (all pages)",
       "status": "Active",
-      "notes": "Same pixel as GTM tag 40: risk of double counting. Consent not determinable from the client code*."
+      "notes": "Meta is loaded by Tag Commander only. Consent not determinable from the client code*."
     },
     {
       "platform": "Tag Commander",
@@ -383,11 +387,11 @@
   "consent_rows": [
     [
       "GTM",
-      "Google Consent Mode (ad_storage, analytics_storage)",
-      "CMP (cookie cmp_consent, marketing category)",
-      "Mixed: GA4 not gated (Advanced), Google Ads gated on marketing:true (Basic), Meta blocked as long as marketing:true is absent",
-      "Tag 10: gtag('consent','default') with ad_storage and analytics_storage = denied, wait_for_update 500 ms",
-      "No Update tag identified in the container (update assumed to be handled by the CMP)"
+      "Google Consent Mode v2 (ad_storage, ad_user_data, ad_personalization, analytics_storage)",
+      "CMP (consent cookie, advertising group read by a cookie variable)",
+      "Advanced for GA4 (no condition); Pinterest, Criteo and TikTok gated on the advertising group by a trigger condition",
+      "Tag 3: default denied for the four types, wait_for_update 500 ms",
+      "Update sent by the CMP's own script, not by a tag of the container"
     ],
     [
       "MTM",
@@ -407,56 +411,51 @@
     ]
   ],
   "consent_extra_notes": [
-    "Consent cookie read by GTM: cmp_consent (Cookie CMP variable).",
-    "CMP events used: cmp_update (GTM), cmp_consent_granted and cmp_consent_update (MTM)."
+    "Consent read by GTM: the CMP's cookie (advertising group), through a first-party cookie variable.",
+    "CMP events used: consent_ready (GTM), cmp_consent_granted and cmp_consent_update (MTM)."
   ],
   "findings": [
     {
-      "title": "1. To fix: GTM tag 60 (Display network) can never fire",
+      "title": "1. To fix: GTM tag 8 (Pinterest checkout) sends the order total as text",
       "highlight": true,
-      "text": "The trigger requires cmp_update AND marketing:true. The blocker fires on any event AND marketing:true. When the trigger is true the blocker is true too, and blocking always wins. Check the intent: the blocker was probably meant to test the absence of consent (negated marketing:true), as tag 40 (Meta) does."
+      "text": "The value comes from the data layer key order.total_display, the total formatted for display (\"49,90 €\": decimal comma, currency sign). Pinterest expects a number in value and the currency in its own field: the conversion is counted without revenue, and campaign reports show no return. Fix: push the numeric total (order.total = 49.90) and the currency (EUR), and map them to value and currency."
     },
     {
       "title": "2. To fix: the Matomo page view is sent twice",
       "highlight": true,
-      "text": "GTM tag 50 (Custom HTML) and MTM tag 202 both send a page view to the analytics.example.org server, site 1. Only one of the two implementations should remain. Note that only the MTM tag is subject to requireConsent: GTM tag 50 has no consent condition."
+      "text": "GTM tag 9 (Custom HTML) and MTM tag 202 both send a page view to the analytics.example.org server, site 1. Only one of the two implementations should remain. Note that only the MTM tag is subject to requireConsent: GTM tag 9 has no consent condition."
     },
     {
-      "title": "3. To fix: GTM tag 40 (Meta Pixel) misses the first consented page view",
+      "title": "3. To fix: GTM tag 12 (TikTok InitiateCheckout) fires on clicks, not when the checkout starts",
       "highlight": true,
-      "text": "The tag only fires on All Pages (page view) and is blocked as long as cmp_consent does not contain marketing:true. On the landing page the page view happens before the visitor answers the banner, and accepting does not replay it: the PageView of that page is never sent, and the origin of the visit (referrer, UTM, fbclid) is lost with it, although consent was given. Fix: add a trigger on the cmp_update event with the same condition, once per page. To confirm with a test: fresh session, land with UTM parameters, accept, check whether the pixel request leaves without navigation."
+      "text": "The trigger is a link click whose URL contains /checkout. The header cart icon, the mini-cart button and the cart page button all link there: one visit can send several InitiateCheckout events, and a visitor who reaches the checkout without such a click (a redirect after login) sends none. Fix: fire the tag on the begin_checkout event the site already pushes on the checkout page."
     },
     {
-      "title": "4. To watch: Meta pixel deployed in two tools",
+      "title": "4. To watch: Leftover tags to clean up",
       "highlight": false,
-      "text": "Pixel 000000000000000 is loaded by GTM tag 40 (with a consent blocker) and by Tag Commander tags 111 and 132. Without coordination, PageView and Purchase events can be counted twice. Consent on the Tag Commander side cannot be verified from the client code."
+      "text": "GTM 14 (Hotjar, paused), MTM 206 (campaign ended on 2025-12-31) and Tag Commander 140 (defined but never launched) no longer have any effect but weigh down the containers."
     },
     {
-      "title": "5. To watch: Leftover tags to clean up",
-      "highlight": false,
-      "text": "GTM 70 (paused), MTM 206 (campaign ended on 2025-12-31) and Tag Commander 140 (defined but never launched) no longer have any effect but weigh down the containers."
-    },
-    {
-      "title": "6. To watch: Tag Commander: scopes to read with care",
+      "title": "5. To watch: Tag Commander: scopes to read with care",
       "highlight": false,
       "text": "The compiled code puts the scope in front of each tag. When it takes the form expr||(tag), the tag runs if expr is FALSE: tags 122 and 123 are read here the right way round (De Morgan). To be confirmed in the Tag Commander debug mode."
     },
     {
-      "title": "7. To confirm: Google Consent Mode: mixed implementation",
+      "title": "6. To confirm: GTM tag 11 (Criteo) reads the product ID in the page",
       "highlight": false,
-      "text": "The GA4 tags (20 and 21) fire without any consent condition, which matches Advanced if the consent signals are properly updated by the CMP. Google Ads (30) is gated on marketing consent, which matches Basic. Check that no Update tag is needed on the CMP side."
+      "text": "The item of the viewItem event is the text of the DOM element .product-sku. On product templates without that element (bundles, gift cards) the ID is empty and Criteo receives a product view it cannot match to the catalogue. To confirm on one page of each template; the stable fix is a product ID pushed to the data layer."
     },
     {
-      "title": "8. To confirm: Server-side tagging: the GA4 hits go through sgtm.example-shop.com",
+      "title": "7. To confirm: Server-side tagging: the GA4 hits go through data.example-shop.com",
       "highlight": false,
-      "text": "Google tag 20 declares server_container_url, so its hits and those of GA4 event 21 are sent to a first-party server container. The Server-side sheet lists what leaves the browser. What the server then forwards (GA4, Google Ads, Meta Conversions API...) and under which consent rules is not visible from the web container*: ask for the server container export or its preview."
+      "text": "Google tag 5 declares server_container_url, so its hits and those of GA4 event 6 are sent to a first-party server container. The Server-side sheet lists what leaves the browser. What the server then forwards and under which consent rules is not visible from the web container*: ask for the server container export or its preview."
     }
   ],
   "server_side": [
     {
       "platform": "GTM",
-      "endpoint": "https://sgtm.example-shop.com",
-      "tag_id": "20",
+      "endpoint": "https://data.example-shop.com",
+      "tag_id": "5",
       "event": "Google tag G-XXXXXXXXXX: page_view and automatic events",
       "parameters": "Standard GA4 fields only (no extra configuration parameter)",
       "user_data": "None",
@@ -464,12 +463,12 @@
     },
     {
       "platform": "GTM",
-      "endpoint": "https://sgtm.example-shop.com",
-      "tag_id": "21",
+      "endpoint": "https://data.example-shop.com",
+      "tag_id": "6",
       "event": "purchase",
-      "parameters": "value = dataLayer ecommerce.value",
+      "parameters": "transaction_id, value, currency, items (data layer ecommerce)",
       "user_data": "None",
-      "notes": "Inherits the endpoint of Google tag 20 (same measurement ID)."
+      "notes": "Inherits the endpoint of Google tag 5 (same measurement ID)."
     }
   ]
 }

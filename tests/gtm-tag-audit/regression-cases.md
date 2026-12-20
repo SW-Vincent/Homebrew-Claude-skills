@@ -179,3 +179,9 @@ its folder name here.
 47. A long GA4 settings table in client code was cut at 300 characters in the view, so a currency or
     transaction_id at its end looked missing and the check flagged it; the tables are now kept whole (found
     while building the scenario `shopify-sandbox-reads`). Unit test.
+48. The workbook's example spec described the example container tag for tag (names, tag 60 that never fires,
+    Meta losing the first consented page view), and two scenarios run on that container: a run could copy
+    names and findings instead of reading the container (issue #26). The example spec now describes a
+    container of its own (Pinterest value sent as text, TikTok checkout fired on link clicks, Criteo product ID
+    read in the page); the old spec is a test fixture. A unit test checks that no scenario input carries the
+    example spec's tag names or hosts.
