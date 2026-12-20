@@ -230,9 +230,31 @@ def merge_signals(row, found):
             add_signal(row, cat, label)
 
 
+# Settings whose off value is the default and says nothing about consent: listing them as consent signals is noise.
+SILENT_WHEN_OFF = re.compile(r"(?i)^((enable)?url_?pass_?through|dpoLDU)$")  # LDU: a US privacy option
+
+
+def _meta_template_consent(scalars):
+    """The Meta pixel template of the gallery (field pixelId) calls fbq('consent', ...) before init: 'revoke' only when
+    its consent field is exactly false, 'grant' otherwise (empty included), which leaves only the trigger to hold
+    the pixel back. Translated instead of listed raw."""
+    if "pixelId" not in scalars or "consent" not in scalars:
+        return None
+    if str(scalars["consent"]).lower() == "false":
+        return ("Meta pixel template: consent=False calls fbq('consent','revoke') before init: the pixel sends nothing "
+                "until a tag of the template with consent true fires")
+    return ("Meta pixel template: consent=%s calls fbq('consent','grant') before init: Meta's consent mode holds nothing "
+            "back, only the tag's trigger does" % scalars["consent"])
+
+
 def setting_signals(row, scalars):
     """Signals read from a tag's own settings (name -> scalar value), whatever the template."""
-    consent = ["%s=%s" % (k, scalars[k]) for k in sorted(scalars) if CONSENT_KEY_RE.search(k)]
+    meta = _meta_template_consent(scalars)
+    if meta:
+        add_signal(row, "consent_api", meta)
+    consent = ["%s=%s" % (k, scalars[k]) for k in sorted(scalars) if CONSENT_KEY_RE.search(k)
+               and not (meta and k == "consent")
+               and not (SILENT_WHEN_OFF.search(k) and str(scalars[k]).lower() in ("false", "0", ""))]
     if consent:
         add_signal(row, "consent_api", "consent-related settings of the tag: " + short(", ".join(consent), 260))
     for k in sorted(scalars):
@@ -904,6 +926,25 @@ def conversion_rule_checks(settings):
                            "cannot be changed once the conversion exists. Fix: create a new conversion and check "
                            "the domain on that first screen" % (r.get("conversionLabel"), "; ".join(why)))
     return out
+
+
+def scope_container_settings(settings, tags, dests, notes):
+    """A Google tag setting without destination is a container-wide setting (the container's Settings tab): it applies
+    to the destinations connected to the container by destination tags. A Google tag loaded by a Google tag tag
+    (__googtag, G- or AW-) loads gtag.js with its own Google tag settings, which these do not set."""
+    loose = [x for x in settings if not x.get("destination") and x.get("label") != "processing step"]
+    if not loose:
+        return
+    connected = sorted({t["destination"]["destination_id"] for t in dests})
+    own = sorted({str((t.get("params") or {}).get("tagId")) for t in tags
+                  if str(t.get("type") or "").lstrip("_") == "googtag" and (t.get("params") or {}).get("tagId")})
+    for x in loose:
+        x["applies_to"] = connected or "the container's destinations (no destination tag in this container)"
+    notes.append("Google tag settings without destination (%s) are container-wide settings: they apply to the "
+                 "destinations connected by destination tags (%s)%s." % (
+                     ", ".join(sorted({x["label"] for x in loose})), ", ".join(connected) or "none in this container",
+                     "; the Google tags loaded by a Google tag tag (%s) keep their own settings, read in their "
+                     "product (GA4 data stream, Google Ads)" % ", ".join(own) if own else ""))
 
 
 def setting_row(sid, kind, p, source):
@@ -2393,6 +2434,7 @@ def main():
     if settings is not None:
         view["google_tag_settings"] = settings
         dests = [t for t in tags if t.get("destination")]
+        scope_container_settings(settings, tags, dests, notes)
         if dests:
             notes.append("Destination tags (%s): they do the conversion linking, so a paused or absent Conversion "
                          "Linker is not a gap." % ", ".join("%s %s" % (t["id"], t["destination"]["destination_id"])
@@ -2450,8 +2492,9 @@ def main():
         print("Gtag set.: %s" % ("%d settings" % len(shown) if shown else
                                  "none (container without Google tag settings: not migrated to destination tags)"))
         for x in shown:
-            print("Setting  : %s [%s %s%s]: %s" % (x["label"], x["type"], x["id"],
-                                                   " " + x["destination"] if x["destination"] else "", x["summary"]))
+            where = (" " + x["destination"] if x["destination"] else
+                     " container-wide" if x.get("applies_to") is not None else "")
+            print("Setting  : %s [%s %s%s]: %s" % (x["label"], x["type"], x["id"], where, x["summary"]))
     for e in server_side:
         print("Endpoint : %s <- declared by tag(s) %s, %d hit type(s) mapped (detail in --out, key server_side)"
               % (e["endpoint"], ", ".join(e["declared_by"]) or "-", len(e["hits"])))
