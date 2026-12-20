@@ -55,7 +55,10 @@ family 1, "Consent that only switches on"); in a GTM server container, a tag or 
 event data a transformation removes, and unused triggers, variables and templates; what the Google tags prove
 from their own settings (a page view sent twice by a Google tag and a GA4 `page_view` event, `debug_mode`
 left on, a GA4 purchase without `transaction_id`, a value without currency, a Google Ads conversion reading a
-purchase value with no order ID, several Consent Mode defaults: families.md, families 2, 3 and 6). Report each one with
+purchase value with no order ID, several Consent Mode defaults: families.md, families 2, 3 and 6); in GTM, a blocker
+that covers its trigger or never applies (another event), a placeholder ID (a `Note` when a server endpoint is
+declared), a tag waiting for another vendor's CMP service, test hosts in firing conditions, and in client code the
+variables nothing uses (families.md, families 1 and 6). Report each one with
 the tags it fires or blocks; most are anomalies, the check says when one depends on intent.
 
 ## The table and the view

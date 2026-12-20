@@ -54,7 +54,11 @@ Spec schema (full example: references/example_spec.json)
   "categories": [str, ...],           # categories / destinations, in display order
   "tags": [                           # Tags sheet, one row per tag
     {"platform": str, "id": str, "name": str, "category": str, "technical_type": str,
-     "data_sent": str, "trigger": str, "blocker": str, "scope": str, "status": str, "notes": str}
+     "data_sent": str, "trigger": str, "blocker": str, "scope": str, "status": str, "notes": str,
+     "vendor_id": str, "consent": str}  # optional, shown as two last columns when any tag has them:
+                                      # the vendor's ID (pixel, measurement ID, conversion label) and
+                                      # what holds the tag until consent, in one sentence (in a pre-audit,
+                                      # "not determinable from the client code*" rather than empty)
   ],
   # Status vocabulary (use the words of the chosen language):
   #   en: Active | Active (scheduled) | Inactive (paused) | Inactive (expired) | Inactive (never launched)
@@ -127,6 +131,7 @@ ANOMALY_FILL = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="
 COLUMN_KEYS = ["platform", "id", "name", "category", "technical_type", "data_sent",
                "trigger", "blocker", "scope", "status", "notes"]
 COLUMN_LETTERS = dict(zip(COLUMN_KEYS, "ABCDEFGHIJK"))
+EXTRA_KEYS = ["vendor_id", "consent"]  # optional, after Notes, so the letters above never move
 RANGE = {
     "{ID}": "%s!$B$2:$B$%d" % (TAGS_SHEET, MAX_ROW),
     "{PLATFORM}": "%s!$A$2:$A$%d" % (TAGS_SHEET, MAX_ROW),
@@ -160,6 +165,7 @@ LABELS = {
         "tags_headers": ["Platform", "Tag ID", "Tag name / Destination", "Category", "Technical type",
                          "Event / Data sent", "Trigger", "Blocker(s) / Exceptions", "Scope (Tag Commander)",
                          "Status", "Notes"],
+        "tags_extra_headers": ["Vendor ID", "What holds it until consent"],
         "consent_title": "Consent: mechanism detected, per platform",
         "consent_headers": ["Platform", "Mechanism / consent type", "Source (CMP or configuration)", "Behaviour",
                             "Initialisation (Default / configuration)", "Update (Update / after choice)"],
@@ -215,6 +221,7 @@ LABELS = {
         "tags_headers": ["Plateforme", "ID Tag", "Nom du tag / Destination", "Catégorie", "Type technique",
                          "Événement / Données envoyées", "Déclencheur", "Bloqueur(s) / Exceptions",
                          "Périmètre (Tag Commander)", "Statut", "Remarques particulières"],
+        "tags_extra_headers": ["ID chez le fournisseur", "Ce qui le retient jusqu'au consentement"],
         "consent_title": "Consentement : configuration détectée, par plateforme",
         "consent_headers": ["Plateforme", "Mécanisme / type de consentement", "Source (CMP ou configuration)",
                             "Comportement", "Initialisation (Default / configuration)", "Mise à jour (Update / après choix)"],
@@ -516,17 +523,19 @@ def _build_summary(wb, spec, platforms, L):
 def _build_tags(wb, spec, L):
     ws = wb.create_sheet(TAGS_SHEET)
     ws.sheet_view.showGridLines = False
-    for col, label in enumerate(L["tags_headers"], start=1):
+    tags = spec.get("tags", [])
+    extra = [k for k in EXTRA_KEYS if any(str(t.get(k) or "").strip() for t in tags)]
+    labels = list(L["tags_headers"]) + [L["tags_extra_headers"][EXTRA_KEYS.index(k)] for k in extra]
+    for col, label in enumerate(labels, start=1):
         c = ws.cell(row=1, column=col, value=label)
         c.font, c.fill, c.alignment = HEADER_FONT, HEADER_FILL, CENTER
     ws.row_dimensions[1].height = 32
 
-    tags = spec.get("tags", [])
     if len(tags) + 1 > MAX_ROW:
         raise ValueError(L["too_many"] % (MAX_ROW - 1))
     act = L["active_prefix"].lower()
     for i, t in enumerate(tags, start=2):
-        for col, key in enumerate(COLUMN_KEYS, start=1):
+        for col, key in enumerate(COLUMN_KEYS + extra, start=1):
             cell = _put(ws, i, col, t.get(key, ""))
             cell.font, cell.border = BODY_FONT, BORDER
             cell.alignment = Alignment(horizontal="center", vertical="top") if key in ("platform", "id") else WRAP_TOP
@@ -537,11 +546,12 @@ def _build_tags(wb, spec, L):
 
     last_row = 1 + len(tags)
     widths = {"A": 14, "B": 9, "C": 34, "D": 24, "E": 20, "F": 44, "G": 38, "H": 34, "I": 34, "J": 16, "K": 46}
+    widths.update({"LM"[n]: (22 if k == "vendor_id" else 40) for n, k in enumerate(extra)})
     for col, w in widths.items():
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "C2"
     if last_row >= 2:
-        tab = Table(displayName="TagsInventory", ref="A1:K%d" % last_row)
+        tab = Table(displayName="TagsInventory", ref="A1:%s%d" % ("KLM"[len(extra)], last_row))
         tab.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
         ws.add_table(tab)
     return ws

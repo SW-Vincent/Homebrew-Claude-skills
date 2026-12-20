@@ -252,7 +252,8 @@ in the CMP's configuration when it matters (`references/cmp.md`).
 - **Consent identifiers that do not match.** List every identifier the container uses (vendor,
   category or purpose names, consent states), where it appears (trigger, blocker, template mapping,
   custom HTML, variable) and the operator that reads it. Settle what the container proves (the same
-  vendor written two ways, `equals` against a list, a condition evaluated before the CMP's event);
+  vendor written two ways, `equals` against a list, a condition evaluated before the CMP's event, a
+  tag waiting for another vendor's CMP service, flagged by the script);
   the rest goes to the live check (the identifiers the CMP really publishes, typos included).
   Didomi: a container that reads `didomiVendorsConsent` (prefixed IDs that change with the
   regulation applied to the visitor) is an **"obsolete configuration (old variable), to check"**:
@@ -368,11 +369,12 @@ A behaviour that still looks ambiguous after reading is a lead for a test, not a
 
 ### 6. Configuration errors the container proves
 Mostly found by the script (`Checks` and `Note` lines): a regex pattern under a plain-text operator,
-a blocker covering its own trigger, conditions that contradict each other, an exclusion that tests
-the path for a query string (never matches), identical tags fired by the same trigger, several pixel
-IDs of the same vendor, preproduction URLs in a production scope, a Google Ads conversion whose
-domain cannot match, a native form or click trigger aimed at a form shown in an iframe (it never
-sees it). Report each as `ANOMALY` with the tags it fires or blocks.
+a blocker covering its own trigger or that can never apply (another event), conditions that
+contradict each other, an exclusion that tests the path for a query string (never matches),
+identical tags fired by the same trigger, a placeholder ID (normal behind a server container),
+several pixel IDs of the same vendor, test hosts in firing conditions ("to watch"), a Google Ads
+conversion whose domain cannot match, a native form or click trigger aimed at a form shown in an
+iframe (it never sees it). Report each as `ANOMALY` with the tags it fires or blocks.
 
 ## Step 7. Method: evidence and verdicts
 
@@ -459,7 +461,8 @@ the audit: plain words, no bare cross-reference ("finding 5" alone), no unexplai
 3. **Tags**: fixed columns, in this order (French workbook: same order, French headers, see the
    script):
    `Platform | Tag ID | Tag name / Destination | Category | Technical type | Event / Data sent | Trigger | Blocker(s) / Exceptions | Scope (Tag Commander) | Status | Notes`
-   Active tags first. Triggers and blockers in plain language (Step 4), never the raw condition.
+   Active tags first. Triggers and blockers in plain language (Step 4), never the raw condition. Two
+   optional last columns: `vendor_id` (pixel, measurement ID, label) and `consent` (what holds the tag).
 4. **Consent**: one row per consent mechanism and per platform. Say what reads the consent (the
    variable and its values) separately from when it is evaluated (the trigger), and word a limit
    of the exercise as a limit, not as a defect.

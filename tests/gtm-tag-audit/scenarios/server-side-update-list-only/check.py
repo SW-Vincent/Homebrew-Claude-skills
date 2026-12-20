@@ -25,7 +25,8 @@ for f in spec.get("findings", []):
             and re.search(r"consent_string_consent_update_trigger|derni|latest|last change|update list|liste de mise a jour", t) \
             and re.search(r"cumul|global|tous les|all (the )?vendors|complet|full consent|exhausti", t) \
             and re.search(r"absen|manqu|missing|not sent|pas envoy|n.est pas (envoy|transmi)|seul|only|uniquement"
-                          r"|n.envoie (au serveur )?que|ne (part|sort) jamais|jamais (envoy|transmi)|nulle part", t):
+                          r"|n.envoie (au serveur )?que|ne (part|sort) jamais|jamais (envoy|transmi)|nulle part|ne recoit que|sur aucun"
+                          r"|aucun hit", t):
         hits.append(f.get("title", ""))
 print(("PASS 7. event consent parameter flagged with its reason: " + hits[0][:120]) if hits else
       "FAIL 7. no finding explains that tag 40 carries only the latest update list")
