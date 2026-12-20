@@ -185,3 +185,13 @@ its folder name here.
     container of its own (Pinterest value sent as text, TikTok checkout fired on link clicks, Criteo product ID
     read in the page); the old spec is a test fixture. A unit test checks that no scenario input carries the
     example spec's tag names or hosts.
+49. Lessons from parallel pre-audits (issue #21): a tag held by the wrong consent that only calls a function of
+    the vendor's base tag (`ttq.track`) sends nothing without it: measurement lost, not a leak, written per
+    visitor choice; a conversion fired by a trigger group whose member is the CMP's ready event with a consent
+    condition reads consent once per page (the script flags it); two Google Ads IDs are "to watch" with the
+    question, not an ANOMALY. Unit tests; scenario `consent-effects`.
+50. Parallel audits in one folder overwrote each other's `view.json`: one working folder per container, files
+    named with its ID and version, and the view's `meta` (version, ID from the file name for client code) checked
+    before reading. Unit test.
+51. A delivered audit updated in place: `merge_views.py --compare` drafts what changes (findings added, removed,
+    verdicts and tag statuses changed). Unit test.

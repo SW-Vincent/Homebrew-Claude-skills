@@ -77,6 +77,31 @@ once-per-page limit. Test: fresh session, land on a URL with UTM parameters, acc
 watch whether the tag's request leaves without any navigation. Some CMPs reload the page after the
 choice: the page view is then sent, but check what remains of the referrer.
 
+- **A trigger group with a consent condition on a member.** A group fires once per page, when the
+  last of its members has occurred. When a member is the CMP's "ready" event (fired once, when the CMP
+  loads) with a consent condition, consent is read at that moment only: a visitor who accepts later on
+  the page is never counted there, even for a conversion. The script's `Checks` line flags it. A member
+  on the CMP's choice event, with no condition, is the right form: the group then waits for the choice.
+  Same test as above, with the conversion done after accepting.
+
+### Effect of each visitor choice
+A tag gated on the wrong consent, or not gated, does not always leak: what each choice causes depends
+on what the tag does when it fires. Write it per choice, in a short table, so that a one-line finding
+is not read downstream as "fires without consent":
+
+| What the tag does | Before any choice / after a refusal | After accepting its vendor |
+|---|---|---|
+| Loads the vendor's library itself (base tag, template that injects the script) | **leak**: requests and cookies without consent | sent |
+| Calls a function the base tag defines (`ttq.track`, `pintrk`, `fbq('track')`, `pixie(...)`) | **nothing sent**, or an error in the console, while the base tag has not run | sent only if the base tag ran first on the page: otherwise **measurement lost** |
+| Google tag or event under Advanced Consent Mode, no condition | **cookieless ping** (no cookie, no identifier) | sent with cookies |
+| Google tag gated by a trigger condition (Basic) | nothing | sent, from the next trigger on |
+
+The table states the expected effect from the code; a live check adds an "observed" column (requests
+seen before the choice, after a refusal, after a partial acceptance), and the verdict follows what was
+observed: a finding can move from "to fix" (leak) to "to fix" (measurement lost) or to OK between the
+pre-audit and the test. A wrong-consent tag that calls a function of a base tag gated on another
+category leaks only if that other category was accepted: say for which choices.
+
 ### Consent that only switches on
 A consent step that only enables something (`HeatmapSessionRecording::enable`, `setConsentGiven`, a
 vendor's `grant`) assumes the feature is off until then. Before judging it, find where that off state
@@ -168,6 +193,16 @@ connected GA4. So, for any Universal Analytics still loaded (container, page, CM
 - the "to decide" on removing it names what the removal cuts (that GA4, for visitors who accept
   only that line), never "nothing" before the `cx=c` request was searched for.
 A `__gas` variable without `__ua` tag, and paused `__ua` tags, are leftovers to clean up ("to watch").
+
+### Conversions defined in an ad platform's interface
+Most ad platforms (Google Ads, Meta, TikTok, LinkedIn, Microsoft Ads, Pinterest) let the advertiser
+define conversions in their own interface, from what the base tag already sends (a page view on a URL,
+a standard event): those conversions exist nowhere in the code. For each platform, list the signals sent
+that can carry them (page views with their URLs, standard events) and write the limit: "conversions
+defined in the platform possible, to check in its interface". Google Ads: such conversions show in the
+client code only when the container uses the recent Google tag features (destination settings, the
+conditions of conversions defined in Google Ads), never in the export of the version. It is a scattered
+source of conversions (one tracking split between the tag manager and an interface), "to watch".
 
 ### Rarer forms
 - A vendor's tag loaded by a chat or CMS plugin rather than the tag manager; a Google tag loaded by a
@@ -328,6 +363,19 @@ result feeds every report built on those groups.
   send to the production accounts (their IDs are literal) and nothing keeps that traffic out.
 - Variables no tag, condition or other variable uses (client code; the export lists them too):
   leftovers, "to watch" (family 3). Built-in variables are left out: they are compiled when enabled.
+
+### Several IDs of one vendor
+Two Google Ads conversion IDs, two Meta pixels, two GA4 measurement IDs: often intended (an old and a
+new account, agency and client accounts, a brand and a group property). "To watch", with the question to
+the client (which account is live, who reads the other); `ANOMALY` only when two IDs receive the same
+conversion in one account (counted twice) or when one ID is a placeholder. Name the tags of each ID.
+
+### Domains where Google sees the container
+When the user has the list of domains where Google detects the container (Tag Diagnostics in GTM, or
+the Google tag's "domains" list), compare it with the hosts named in conditions and conversions:
+conversions aimed at a host where the container is never seen never fire; a container seen on a domain
+nobody expects (a third-party site, a copy of the site, a preproduction open to the web) is "to watch",
+and test traffic on production IDs follows the test-host rule above.
 
 ### Conditions that look impossible
 A condition on a variable that reads the page (JavaScript, DOM element, cookie) depends on the site:

@@ -12,6 +12,9 @@ Both views come from extract_container.py (run it with --all --out on each file 
     python extract_container.py export.json --all --out export.json.view
     python merge_views.py client.json export.json.view --out merged.json
 
+Draft "what changes" for a delivered audit updated in place (same version, SKILL.md Step 2):
+    python merge_views.py --compare old_spec.json new_spec.json
+
 Carry a pre-audit forward (optional):
     python merge_views.py client.json export.json.view --out merged.json \
         --spec pre_audit_spec.json --spec-out full_audit_spec.json
@@ -228,14 +231,56 @@ def carry_spec(spec, merged):
     return spec, changes, reread
 
 
+def _finding_key(title):
+    """A finding's subject without its number and verdict ("3. To fix: tag 60 ..." -> "tag 60 ...")."""
+    t = re.sub(r"^\s*\d+[.)]\s*", "", str(title or ""))
+    head, sep, rest = t.partition(":")
+    return re.sub(r"\s+", " ", (rest if sep and len(head) < 40 else t)).strip(), (head.strip() if sep and len(head) < 40 else "")
+
+
+def compare_specs(old, new):
+    """What changes between two specs of one audit: findings added, removed or whose verdict changed, and tag rows
+    whose status changed or that appeared or went. A draft for the "what changes" line, to reword for the reader."""
+    out = []
+    def keyed(spec):
+        return {_finding_key(f.get("title"))[0].lower(): _finding_key(f.get("title")) for f in spec.get("findings", [])}
+    fo, fn = keyed(old), keyed(new)
+    for k, (text, v) in fn.items():
+        if k not in fo:
+            out.append({"change": "finding added", "finding": text, "verdict": v})
+        elif fo[k][1].lower() != v.lower():
+            out.append({"change": "verdict changed", "finding": text, "from": fo[k][1], "to": v})
+    out += [{"change": "finding removed", "finding": text, "verdict": v} for k, (text, v) in fo.items() if k not in fn]
+    to = {(t.get("platform"), str(t.get("id"))): t for t in old.get("tags", [])}
+    tn = {(t.get("platform"), str(t.get("id"))): t for t in new.get("tags", [])}
+    for k, t in tn.items():
+        if k not in to:
+            out.append({"change": "tag added", "tag": "%s %s" % k})
+        elif to[k].get("status") != t.get("status"):
+            out.append({"change": "tag status changed", "tag": "%s %s" % k, "from": to[k].get("status"), "to": t.get("status")})
+    out += [{"change": "tag removed", "tag": "%s %s" % k} for k in to if k not in tn]
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("view_a", help="view of the client code or of the export (extract_container.py --all --out)")
-    ap.add_argument("view_b", help="the other view, same container and same version")
-    ap.add_argument("--out", required=True, help="merged view (JSON)")
+    ap.add_argument("view_a", nargs="?", help="view of the client code or of the export (extract_container.py --all --out)")
+    ap.add_argument("view_b", nargs="?", help="the other view, same container and same version")
+    ap.add_argument("--out", help="merged view (JSON)")
     ap.add_argument("--spec", help="pre-audit spec to carry forward")
     ap.add_argument("--spec-out", help="updated spec (with --spec)")
+    ap.add_argument("--compare", nargs=2, metavar=("OLD_SPEC", "NEW_SPEC"),
+                    help="draft what changes between two specs of one audit updated in place")
     a = ap.parse_args()
+    if a.compare:
+        changes = compare_specs(load(a.compare[0]), load(a.compare[1]))
+        for c in changes:
+            print("Change   : %s: %s" % (c["change"], ", ".join("%s=%s" % (k, v) for k, v in c.items() if k != "change")))
+        if not changes:
+            print("Change   : no finding or tag status changed (wording changes are not listed)")
+        return changes
+    if not (a.view_a and a.view_b and a.out):
+        ap.error("give two views and --out, or --compare OLD_SPEC NEW_SPEC")
     if bool(a.spec) != bool(a.spec_out):
         ap.error("--spec and --spec-out go together")
     merged = merge(load(a.view_a), load(a.view_b))

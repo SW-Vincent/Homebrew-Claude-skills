@@ -57,8 +57,9 @@ from their own settings (a page view sent twice by a Google tag and a GA4 `page_
 left on, a GA4 purchase without `transaction_id`, a value without currency, a Google Ads conversion reading a
 purchase value with no order ID, several Consent Mode defaults: families.md, families 2, 3 and 6); in GTM, a blocker
 that covers its trigger or never applies (another event), a placeholder ID (a `Note` when a server endpoint is
-declared), a tag waiting for another vendor's CMP service, test hosts in firing conditions, and in client code the
-variables nothing uses (families.md, families 1 and 6). Report each one with
+declared), a tag waiting for another vendor's CMP service, a tag fired by a trigger group whose member reads consent
+(consent read once per page), test hosts in firing conditions, and in client code the variables nothing uses
+(families.md, families 1 and 6). Report each one with
 the tags it fires or blocks; most are anomalies, the check says when one depends on intent.
 
 ## The table and the view
@@ -69,3 +70,8 @@ attribute read by a DOM variable), never from the shortened table, and read the 
 not as the value suggests. In GTM client code, a condition on `gtm.triggers` is shown as what it stands
 for: a listener, or a trigger group with its member triggers (a group fires once per page, when all its
 members have occurred).
+
+The view's `meta` names the version read (`container_version`) and, when known, the container's ID
+(`container_public_id`; for client code, taken from the file name or from the code outside the data,
+with `container_public_id_from`): check both before reading a view, above all when several audits share
+a folder.

@@ -27,10 +27,9 @@ them, whatever it asks.
 
 ## Step 0. Frame the audit: mode and platforms
 
-**Model.** This skill needs a strong model with high reasoning effort (tested well on Opus 5.5 at high
-effort, poorly on Sonnet at medium). Before a full audit or a live check, if you are a lighter model or
-your effort may be low, say so in one line, as a condition ("if the effort is low, …": you cannot see
-the setting), suggesting a switch. If the user says to go on, do not mention it again.
+**Model.** A strong model at high effort is needed (tested well on Opus 5.5 high, poorly on Sonnet medium).
+Before a full audit or a live check, if you are lighter or your effort may be low, say so in one line, as a
+condition (you cannot see the setting); once the user says to go on, do not repeat it.
 
 Two modes, which can coexist from one platform to another on the same site:
 
@@ -63,15 +62,12 @@ without warning and fill most of the context window, and the script cannot read 
 in full by `extract_container.py` and only its short summary reaches the context. Work from that file,
 even if the platform also displays part of its text inline.
 
-Where to find the files: GTM `gtm.js?id=GTM-XXXXXXX` (Network tab) or the JSON export (admin or
-API); MTM `container_<ID>.js` loaded by the page or the version export; Tag Commander `tc_*.js` from
-the Commanders Act CDN (export format not documented: ask the user). **If the user only gives a URL
-or an ID**, download the file to disk when your shell has network access (`curl -sSL -o gtm.js
-"https://www.googletagmanager.com/gtm.js?id=GTM-XXXXXXX"`) and say in the limits that it was fetched
-on that date, without consent and outside the user's browser; if refused, do not try another tool:
-get the user to attach it. Never read a container with a web reading tool. Helping the user find
-the files, and **a container loaded from the client's own domain** (audit the file the page really
-loads, compare its version with Google's): `references/getting_sources.md`.
+Where to find the files: GTM `gtm.js?id=GTM-XXXXXXX` or the JSON export; MTM `container_<ID>.js` or the
+version export; Tag Commander `tc_*.js` (export format not documented: ask). **Given only a URL or an
+ID**, download the file to disk if your shell can (`curl -sSL -o gtm.js "https://www.googletagmanager.com/gtm.js?id=GTM-XXXXXXX"`;
+say in the limits: fetched on that date, without consent, outside the user's browser), else get the user
+to attach it; never read a container with a web reading tool. Helping the user, and a container loaded
+from the client's own domain: `references/getting_sources.md`.
 
 **A Shopify store** (`cdn.shopify.com`, `webPixelsConfigList`): GTM often runs in a custom pixel that
 Shopify's pixel manager loads; read the page and the pixels' code with `scripts/read_shopify.py`, and
@@ -84,7 +80,7 @@ version is identical (`resource.version` / `containerVersionId` for GTM, `revisi
 
 ```
 python scripts/extract_container.py <file> --table              # one line per tag
-python scripts/extract_container.py <file> --out view.json      # full view (in your working folder)
+python scripts/extract_container.py <file> --out view-GTM-XXXXXXX-v12.json   # full view
 python scripts/extract_container.py <file> --all                # includes GTM infrastructure tags
 python scripts/extract_container.py <file> --raw raw.json       # raw object, to read a custom HTML
                                                                 # or a JS variable in full
@@ -93,7 +89,9 @@ python scripts/extract_container.py <file> --raw raw.json       # raw object, to
 Options combine. The view (`--out`) holds, per tag, the resolved parameters, triggers and blockers,
 the native consent setting and the tags sequenced before or after it, and the `variables` list (what
 each `{{Variable}}` reads; for client code by index `mN`, with the full code of JavaScript variables). If the script stops with "could not be
-read", the file is truncated: ask for it again, do not work around it.
+read", the file is truncated: ask for it again, do not work around it. **One working folder per container**, files named
+with its ID and version, and check the view's `meta` (`container_version`, `container_public_id`) against the file:
+audits run in parallel in one folder overwrite each other's `view.json`.
 
 **The summary lines** come before the tag lines; what each holds and where to follow it up is in
 `references/script_summary.md` (read a line's paragraph the first time you meet it): `Note` (source
@@ -116,7 +114,7 @@ say so and ask for the right file instead of guessing.
 **Two levels of one version.** A pre-audit (client code) and a full audit (export) of the same
 version complete each other. Do not rewrite the join: extract both files with `--all --out`, then
 run `scripts/merge_views.py` (what it checks, carries over and asks you to re-read:
-`references/getting_sources.md`, "Two levels of one version").
+`references/getting_sources.md`, "Two levels of one version", which also covers a delivered audit updated in place).
 
 ## Step 3. Decode each tag
 
@@ -129,10 +127,8 @@ run `scripts/merge_views.py` (what it checks, carries over and asks you to re-re
   called, the parameters (`pixelId`, `partnerId`). For a GTM custom template, follow the method in
   `references/gtm.md` section 6. If the vendor stays uncertain, write "vendor to confirm, domain
   X": a wrong attribution is worse than a "to check" cell. One publisher can have several tools
-  with different purposes: never merge them. Microsoft is the usual trap: Microsoft Advertising
-  UET (advertising and conversions, `bat.bing.com`, numeric tag ID, `uetq`) is not Microsoft
-  Clarity (session recordings and heatmaps, `clarity.ms`, alphanumeric project ID, `clarity(...)`),
-  even when a gallery template name or a single "Microsoft" vendor in the CMP covers both.
+  with different purposes: never merge them (Microsoft UET is not Microsoft Clarity:
+  `references/gtm.md` section 6).
 - **Data sent**: resolve each reference to what it really reads (dataLayer variable, cookie, URL),
   not "macro 24". Note the event (standard or custom) and the key variables passed. Flag email or
   phone sent in clear to an advertising vendor.
@@ -211,12 +207,9 @@ tool or through home-made logic re-reading the CMP (more fragile, to flag).
   a tracker command next to the snippet), CMS modules that load a tag themselves (Drupal `google_tag`,
   `drupalSettings.gtag`; WordPress Site Kit), and the third-party scripts or iframes that load with no
   gating (maps, videos, chat), on the pages read: the list is not exhaustive. **A container cited is
-  not a container loaded**: check that the snippet can run (a data layer defined as a plain object just
-  before it makes `push` throw, and the container is never inserted) and which data layer name it
-  really uses (`l=` in its URL). A third-party platform's own container (ticketing, white-label shop)
-  next to the client's is a source of its own: compare vendors, consent state and the shared data
-  layer; the action goes to the platform. **The CMP's own configuration** (wherever it is loaded:
-  page, the site's own scripts, the container) is read with `references/cmp.md`.
+  not a container loaded**, and a third-party platform's own container is a source of its own
+  (`references/getting_sources.md`). **The CMP's own configuration** (wherever it is loaded: page, the
+  site's own scripts, the container) is read with `references/cmp.md`.
 - **Its security policy.** Read the response headers too, on each production host and on the pages
   where conversions fire: a Content-Security-Policy can block the container's destinations whatever
   the container does (Google's Tag Diagnostics alert on security settings points there). Compare
@@ -261,9 +254,9 @@ in the CMP's configuration when it matters (`references/cmp.md`).
 - **First consented page view lost.** A tag whose triggers are all page-load moments and that is
   gated on consent read at that moment never fires on the page where the visitor accepts: the first
   page view and the origin of the visit (referrer, UTM, click IDs) are lost although the visitor
-  consented. `ANOMALY` when the container shows it; the neighbouring cases (a trigger on the CMP's
-  event as well, Google tags with no condition, Matomo `requireConsent`) and the test are in
-  `references/families.md`.
+  consented. `ANOMALY` when the container shows it. Same defect: a trigger group whose member reads
+  consent at the CMP's "ready" event (read once; the script flags it). Neighbouring cases (a trigger on
+  the CMP's event as well, Google tags, Matomo `requireConsent`) and the test: `references/families.md`.
 - **Consent that only switches on.** A tag that enables a feature on consent (`enable`, `grant`,
   `setConsentGiven`) holds nothing back unless the feature is off before it: find where the default
   is set (container, page, the tool's own library or instance settings). Not found: "to confirm",
@@ -308,7 +301,8 @@ searched for the requests it initiated. Then apply three rules.
   not read is "to confirm*" in the same finding; which one to keep is a "to decide" laid out with the
   options known, and reading the other container can change them. When reducing the sources means a
   trade-off (a platform's own integration against the tag manager), that trade-off is a separate
-  "to decide" finding.
+  "to decide" finding. **Conversions defined in an ad platform's interface** (from page views or
+  standard events) are a source the code cannot show: say so per platform (`references/families.md`).
 - **Duplicates**: the same tag with the same ID loaded twice (two tools, hard-coded and in the tag
   manager, a CMS module and the tag manager, several tools sending the same event) is "to fix"
   whatever its origin, even when nothing is tracked twice or before consent: say it is not critical,
@@ -372,10 +366,13 @@ A behaviour that still looks ambiguous after reading is a lead for a test, not a
 Mostly found by the script (`Checks` and `Note` lines): a regex pattern under a plain-text operator,
 a blocker covering its own trigger or that can never apply (another event), conditions that
 contradict each other, an exclusion that tests the path for a query string (never matches),
-identical tags fired by the same trigger, a placeholder ID (normal behind a server container),
-several pixel IDs of the same vendor, test hosts in firing conditions ("to watch"), a Google Ads
-conversion whose domain cannot match, a native form or click trigger aimed at a form shown in an
-iframe (it never sees it). Report each as `ANOMALY` with the tags it fires or blocks.
+identical tags fired by the same trigger, a placeholder ID (normal behind a server container), test
+hosts in firing conditions ("to watch"), a Google Ads conversion whose domain cannot match, a native
+form or click trigger aimed at a form shown in an iframe (it never sees it). Report each as `ANOMALY`
+with the tags it fires or blocks. **Several IDs of one vendor** are often intended (old and new account,
+agency and client): "to watch", with the question; `ANOMALY` only when two IDs receive the same
+conversion in one account. With the domains where Google sees the container (Tag Diagnostics), compare
+them with the hosts in conditions and conversions (`references/families.md`).
 
 ## Step 7. Method: evidence and verdicts
 
@@ -405,8 +402,13 @@ These rules apply to every family.
   depends on it (which copy of a duplicate to remove) points to it in its action. Two choices on
   the same tags (keep Universal Analytics or not, Advanced or Basic) make one finding, options
   combined.
-- **Test before fix.** For a "to confirm", the action opens with the test; a fix is only offered as
-  conditional ("if confirmed, ..."). When a live check is run, every "to confirm" that a browser
+- **Effect per choice.** For a tag not gated, or gated on the wrong consent, state what each visitor
+  choice causes: a leak, a cookieless ping (Advanced Consent Mode), or measurement lost. A tag that only
+  calls a function the vendor's base tag defines (`ttq.track`, `pintrk`) sends nothing when that base
+  tag has not run: lost, not leaked. Table and the live check's "observed" column: `references/families.md`.
+- **Test before fix.** For a "to confirm", the action opens with the test, written for the tool the user
+  has (Tag Assistant: event, tag ID, what to see in Network and Console; `references/live_check.md`); a
+  fix is only offered as conditional ("if confirmed, ..."). When a live check is run, every "to confirm" that a browser
   test can settle is tested before delivery; what remains is what the browser cannot see (the
   server, a vendor's interface). This is about findings, not tags: every tag is not tested.
 - **Absence proves nothing.** A server tag can work without any browser trace (a conversions API, a
@@ -423,12 +425,9 @@ These rules apply to every family.
 
 ## Step 8. Excel deliverable
 
-Excel by default (tabular inventory), unless asked otherwise. You do not write spreadsheet code:
-write the spec (JSON) and run `scripts/build_audit_xlsx.py` (spec schema at the top of the script,
-full example in `references/example_spec.json`). The script checks the spec first and stops with
-the list of problems (status outside the vocabulary, verdict outside the scale or out of its order,
-category missing from `categories`...): fix
-the spec, do not bypass the check, it is what keeps the totals consistent. Four sheets, plus
+Excel by default, unless asked otherwise. Write the spec (JSON) and run `scripts/build_audit_xlsx.py`
+(schema at the top of the script, example in `references/example_spec.json`); it checks the spec first
+(status vocabulary, verdict scale and order, categories...): fix the spec, never bypass the check. Four sheets, plus
 **Server-side** when hits are sent to a server endpoint (`server_side` key of the spec: one row per
 hit, with its parameters and user-provided data; for a server container, one row per incoming hit then per
 outgoing request, with `direction`, `destination` and `consent`). Write every cell for a reader who has not followed
@@ -448,8 +447,7 @@ the audit: plain words, no bare cross-reference ("finding 5" alone), no unexplai
    corriger**, **à arbitrer**, **à surveiller**, **à confirmer**, **à exclure**, **OK**, and `ANOMALIE` in the Notes.
    Findings, Notes and the live check use the same words. A vendor fed only by the server (pixels
    the server returns, a cookie it sets) is not a container tag: it goes in the Server-side sheet
-   (notes) and the Live test sheet, not in Tags. Then the action, and `ref`, the number of the finding it summarises: the Detail
-   cell then shows that finding's title with a link to it). A reader who opens only this sheet
+   (notes) and the Live test sheet, not in Tags. Then the action, and `ref` (the finding it summarises, linked). A reader who opens only this sheet
    knows what works, what does not and what to do. Then the "Scope of the analysis and source
    limits" table (one row per container: platform, identifier, version, source, date, limits), key
    figures (four automatic ones, then yours), breakdown by platform and active tags by category, all
@@ -493,8 +491,8 @@ the totals appear when the file is opened in Excel.
 
 Never drop the file alone. Open with the 2 to 4 most important findings in prose (real presence of
 GA4, where the data goes and through which server, consent state per tool, anomalies), then one or
-two sentences on **the mode and the source limits** ("pre-audit on client code: tag names not
-available"). Carry the asterisk into the answer: say which real test the verdict needs. It is what a
+two sentences on **the mode, the version read and the source limits** ("pre-audit on client code, version
+12: tag names not available"; why it looks unlike the workspace: `references/getting_sources.md`). Carry the asterisk into the answer: say which real test the verdict needs. It is what a
 client reads before opening the file.
 
 ## Skill files
