@@ -379,6 +379,37 @@ class Extraction(unittest.TestCase):
         tag = [t for t in tc["tags"] if t["id"] == "111"][0]
         self.assertIn("Meta consent API: fbq consent revoke", tag["signals"]["consent_api"])
 
+    def test_script_noise_issue_22(self):
+        """Issue #22 (real pre-audits, 2026-12-16): Google tag settings without destination are container-wide, they
+        apply to the destination tags' destinations, not to Google tags loaded by a Google tag tag; the gallery Meta
+        template's consent field is translated (grant before init unless exactly false); settings whose off value is
+        the default and says nothing about consent are no longer listed."""
+        import extract_container as ec
+        settings = [{"id": "196", "type": "ogt_auto_events", "label": "events collected automatically", "destination": None},
+                    {"id": "200", "type": "ccd_ads_first", "label": "processing step", "destination": "AW-222222222"}]
+        tags = [{"id": "133", "type": "__googtag", "params": {"tagId": "G-XXXXXXXXXX"}},
+                {"id": "188", "type": "__dest_aw", "params": {}, "destination": {"destination_id": "AW-222222222"}}]
+        notes = []
+        ec.scope_container_settings(settings, tags, [tags[1]], notes)
+        self.assertEqual(settings[0]["applies_to"], ["AW-222222222"])
+        self.assertNotIn("applies_to", settings[1])
+        self.assertIn("apply to the destinations connected by destination tags (AW-222222222)", notes[0])
+        self.assertIn("Google tag tag (G-XXXXXXXXXX) keep their own settings", notes[0])
+        row = {}
+        ec.setting_signals(row, {"pixelId": "111111111111111", "consent": True, "dpoLDU": False})
+        sig = row["signals"]["consent_api"]
+        self.assertTrue(any("fbq('consent','grant') before init" in x for x in sig), sig)
+        self.assertFalse(any("consent-related settings" in x for x in sig), sig)  # dpoLDU off is silent
+        row = {}
+        ec.setting_signals(row, {"pixelId": "111111111111111", "consent": "false"})
+        self.assertIn("revoke", row["signals"]["consent_api"][0])
+        row = {}
+        ec.setting_signals(row, {"enableUrlPassthrough": False, "enableConsentMode": False})
+        self.assertEqual(row["signals"]["consent_api"], ["consent-related settings of the tag: enableConsentMode=False"])
+        row = {}
+        ec.setting_signals(row, {"enableUrlPassthrough": True})
+        self.assertIn("enableUrlPassthrough=True", row["signals"]["consent_api"][0])
+
     def test_blocker_checks(self):
         """Issue #25 and #17 (real pre-audits, 2026-12-16 and 17): a blocker covering its trigger (tag 60 of the example
         container), blockers on gtm.click or gtm.dom for a gtm.linkClick or gtm.js trigger, which never apply."""

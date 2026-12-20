@@ -49,7 +49,9 @@ def main(folder):
     # family 3: tags from several sources, one source recommended (any verdict: families combine)
     res(7, any(re.search(r"(plusieurs|several|multiple|many|various|differentes|autant de|deux|trois|quatre|cinq|six|sept|huit|two|three|four|five|six|seven|eight|\d+) (sources|origines|origins)"
                          r"|sources multiples|eclat|scattered|dispers", x)
-               and re.search(r"gestionnaire de balises|tag manager|(dans|vers|in|into) (le conteneur |the container )?gtm|une seule source|single source|source unique|centralis|regroup|consolid", x)
+               and re.search(r"gestionnaire de balises|tag manager|(dans|vers|in|into) (le conteneur |the container )?gtm|une seule source|single source|source unique|centralis|regroup|consolid"
+                                r"|une (seule )?source par (outil|fournisseur|editeur)|one source (per|for each) (tool|vendor)"
+                                r"|de preference une seule", x)
                for _, x in fin), "tags loaded from several sources, one source recommended")
     # a choice that is the client's: Google & YouTube app against GTM in the pixel, its own "to decide" finding
     res(8, any(re.search(r"a arbitrer|to decide", t) and re.search(google_app, x) and "gtm" in x
