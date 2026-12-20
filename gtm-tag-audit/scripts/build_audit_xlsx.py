@@ -24,9 +24,10 @@ Spec schema (full example: references/example_spec.json)
 {
   "lang": "en" | "fr",
   "title": str, "subtitle": str, "method_note": str,
-  "sources": [                        # one row per audited container (Summary sheet)
-    {"platform": "GTM", "container": str, "version": str,
-     "source": "Client code" | "Interface export" | "API export",
+  "sources": [                        # one row per source read (Summary sheet): each audited container,
+    {"platform": "GTM", "container": str, "version": str,       # then any other code that decides what
+     "source": "Client code" | "Interface export" | "API export"  # loads or how consent reaches it
+               | "Page HTML" | "Pixel code" | ...,              # (the page, a Shopify custom pixel...)
      "generated": str, "limits": str}
   ],
   "scope_limits": [str, ...],         # optional: frame of the audit, shown at the top of the Summary

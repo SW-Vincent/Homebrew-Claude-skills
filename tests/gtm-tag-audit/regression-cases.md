@@ -169,3 +169,13 @@ its folder name here.
     a reload); family 5 now covers the page as well as the server; "to fix" when the site code shows both the
     left-out key and the repeat; a default value on the variable is not the fix. Scenario
     `datalayer-persistence`.
+46. Shopify custom pixel carrying GTM (real audit of 2026-12-17, anonymised): a Data Layer variable on `clientId`
+    while the pixel pushes `client_id`, and a JavaScript variable reading `data` as a global while the pixel
+    pushes it to the dataLayer, are always undefined in the sandbox; `ad_user_data` set from
+    `saleOfDataAllowed` alone; Klaviyo and Swym app pixels named by their app ID (Swym listed as an app's own
+    function); app scripts in the theme's `asyncLoad` listed as sources; the pixel's code and the page as
+    rows of the source table. The scenario's pixel, which pushes every key its container reads and maps each
+    type to its own boolean, gives none of these findings. Unit tests; scenario `shopify-custom-pixel`.
+47. A long GA4 settings table in client code was cut at 300 characters in the view, so a currency or
+    transaction_id at its end looked missing and the check flagged it; the tables are now kept whole (found
+    while building the scenario `shopify-sandbox-reads`). Unit test.

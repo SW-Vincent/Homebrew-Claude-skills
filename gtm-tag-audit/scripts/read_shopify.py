@@ -112,15 +112,99 @@ def app_vendor_id(conf):
     return None
 
 
-def app_vendor(conf):
+# a Shopify app's ID (apiClientId) is the same in every shop: these are certain. The configuration keys below are
+# a strong sign only, hence "(to confirm)" when the app ID is not one of these.
+KNOWN_APPS = {1780363: "Google & YouTube", 4383523: "TikTok", 123074: "Klaviyo", 1350849: "Swym"}
+# configuration keys of apps without a vendor ID worth cross-checking
+APP_CONFIG_KEYS = (("swymApiEndpoint", "Swym"), ("accountID", "Klaviyo"))
+# apps whose pixel serves the app itself (wishlist, reviews, loyalty): a source to list, not a tracker to move
+APP_FUNCTION = {"Swym": "wishlist"}
+
+
+def app_vendor(conf, app_id=None):
     c = conf or ""
+    try:
+        known = KNOWN_APPS.get(int(app_id))
+    except (TypeError, ValueError):
+        known = None
+    if known:
+        return known
     # older configurations of the Google app put the Google tag ID under pixel_id, next to gtag_events
     if "google_tag_ids" in c or "gtag_events" in c:
         return "Google & YouTube"
-    for key, vendor in VENDOR_ID_KEYS:
-        if key in c:
+    for key, vendor in VENDOR_ID_KEYS + APP_CONFIG_KEYS:
+        if re.search(r'\\?"%s\\?"\s*:' % key, c):
             return vendor + " (to confirm)"
     return None
+
+
+def _objects_after(text, pattern):
+    """The source of each {...} object that opens right after a match of `pattern` (strings and nesting aware)."""
+    out = []
+    for m in re.finditer(pattern, text):
+        k = m.end()
+        while k < len(text) and text[k] in " \t\n\r":
+            k += 1
+        if k >= len(text) or text[k] != "{":
+            continue
+        depth, j, q = 0, k, None
+        while j < len(text):
+            c = text[j]
+            if q:
+                if c == "\\":
+                    j += 1
+                elif c == q:
+                    q = None
+            elif c in "'\"`":
+                q = c
+            elif c in "{[(":
+                depth += 1
+            elif c in "}])":
+                depth -= 1
+                if depth == 0:
+                    out.append(text[k + 1:j])
+                    break
+            j += 1
+    return out
+
+
+def _entries(obj):
+    """(key, value source) for each top-level entry of an object literal's body; a shorthand entry gives (key, key)."""
+    parts, depth, cur, q = [], 0, "", None
+    for c in obj:
+        if q:
+            cur += c
+            if c == q and not cur.endswith("\\" + q):
+                q = None
+            continue
+        if c in "'\"`":
+            q = c
+        elif c in "{[(":
+            depth += 1
+        elif c in "}])":
+            depth -= 1
+        if c == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += c
+    parts.append(cur)
+    out = []
+    for x in parts:
+        x = x.strip()
+        if not x or x.startswith("..."):
+            continue
+        m = re.match(r"""^['"]?([\w$.-]+)['"]?\s*(?::\s*(.*))?$""", x, re.S)
+        if m:
+            out.append((m.group(1), (m.group(2) if m.group(2) is not None else m.group(1)).strip()))
+    return out
+
+
+# what each Consent Mode type should follow in the API of a pixel (api.init.customerPrivacy / the subscribe event)
+CONSENT_SOURCE = {"ad_storage": "marketingAllowed", "ad_user_data": "marketingAllowed",
+                  "ad_personalization": "marketingAllowed", "analytics_storage": "analyticsProcessingAllowed",
+                  "functionality_storage": "preferencesProcessingAllowed",
+                  "personalization_storage": "preferencesProcessingAllowed"}
 
 
 def read_page(html):
@@ -140,7 +224,7 @@ def read_page(html):
                "name": p.get("name"), "purposes": purposes,
                "consent_held": bool(set(purposes) & set(PURPOSES))}
         if kind == "APP":
-            row["vendor"] = app_vendor(p.get("configuration"))
+            row["vendor"] = app_vendor(p.get("configuration"), p.get("apiClientId"))
             row["app_id"] = p.get("apiClientId")
             row["tag_ids"] = _ids(p.get("configuration") or "") if row["vendor"] == "Google & YouTube" else []
             row["vendor_id"] = None if row["tag_ids"] else app_vendor_id(p.get("configuration"))
@@ -170,6 +254,11 @@ def read_page(html):
     out["customer_privacy_api"] = {k: k in html for k in ("setTrackingConsent", "visitorConsentCollected",
                                                           "consent-tracking-api")}
     out["consent_mode_default_in_page"] = bool(re.search(r"""gtag\(\s*['"]consent['"]\s*,\s*['"]default""", html))
+    # apps added through the Script Tag API: the theme loads them on window load, outside the pixel sandbox and
+    # Shopify's consent purposes (each app checks consent itself, or not)
+    al = re.search(r"function\s+asyncLoad\s*\(\)\s*\{.{0,200}?var\s+urls\s*=\s*\[([^\]]*)\]", html, re.S)
+    urls = re.findall(r"https?:\\?/\\?/([a-z0-9.-]+)", al.group(1), re.I) if al else []
+    out["async_load"] = {"count": len(urls), "hosts": sorted(set(h.lower() for h in urls))} if al else None
     m = re.search(r"Shopify\.country\s*=\s*\"(\w+)\"", html)
     out["country_served"] = m.group(1) if m else None
     return out
@@ -214,10 +303,111 @@ def read_pixel(code):
     c["pushed"] = pushes[:12]
     # a key of the storefront API read on the pixel's object (or the reverse): always undefined
     c["wrong_keys"] = sorted(set(re.findall(r"customerPrivacy\??\.(analyticsAllowed|preferencesAllowed)\b", body)))
+    # what the pixel puts in the dataLayer (top-level keys, by event) and the globals it creates: in the sandbox,
+    # the container sees nothing else (no page globals, no theme dataLayer)
+    pushes = []
+    for obj in _objects_after(body, r"dataLayer\.push\(\s*"):
+        ent = _entries(obj)
+        ev = next((v.strip("'\"` ") for k, v in ent if k == "event"), None)
+        pushes.append({"event": ev, "keys": [k for k, _ in ent]})
+    out["datalayer_pushes"] = pushes
+    glob = r"""\b(?:window|self|globalThis)(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([\w$]+)['"]\s*\])\s*=(?!=)"""
+    out["globals_set"] = sorted({a or b for a, b in re.findall(glob, body)})
+    # Consent Mode types and the API boolean each one follows
+    cmap = []
+    for mode in ("default", "update"):
+        for obj in _objects_after(body, r"""gtag\(\s*['"]consent['"]\s*,\s*['"]%s['"]\s*,\s*""" % mode):
+            for k, v in _entries(obj):
+                if k in ("wait_for_update", "region"):
+                    continue
+                src = sorted(set(re.findall(r"\b(\w+Allowed)\b", v)))
+                const = re.search(r"""^['"](granted|denied)['"]$""", v.strip())
+                cmap.append({"mode": mode, "type": k, "follows": src or ([const.group(1)] if const else [v[:60]])})
+    c["consent_map"] = cmap
     out["vendors"] = vendors_in(body)
     out["server_hosts"] = sorted(set(h for h in re.findall(r"https?://([a-z0-9.-]+)", body)
                                      if not re.search(r"googletagmanager|google-analytics|shopify|cdn\.|privacy-center", h)))[:10]
     return out
+
+
+# globals that exist in the sandbox iframe whatever the pixel does
+SANDBOX_GLOBALS = {"document", "window", "self", "top", "parent", "navigator", "location", "screen", "history",
+                   "performance", "localStorage", "sessionStorage", "dataLayer", "google_tag_manager",
+                   "google_tag_data", "gtag", "Date", "Math", "JSON", "Intl", "crypto", "console", "origin",
+                   "innerWidth", "innerHeight", "devicePixelRatio", "frames"}
+
+
+def _norm_key(k):
+    return re.sub(r"[_\-]", "", k).lower()
+
+
+def sandbox_read_checks(page, pixels, view):
+    """A container loaded by a custom pixel sees only what the pixel puts in the sandbox: the keys it pushes to the
+    dataLayer and the globals it creates. A variable that reads anything else is always undefined (or keeps a
+    default). Only when the pixel's code was read and the container is not also in the page."""
+    if page.get("gtm_in_page") or not any("gtm.js" in r.get("loads", []) for r in pixels):
+        return []
+    pushed = {k for r in pixels for x in r.get("datalayer_pushes", []) for k in x["keys"]}
+    made = {g for r in pixels for g in r.get("globals_set", [])}
+    if not pushed:
+        return []
+    tag_text = " ".join(json.dumps(t.get("params"), ensure_ascii=False) for t in view.get("tags", []))
+    found = []
+    for v in view.get("variables", []):
+        typ = str(v.get("type")).lstrip("_")
+        reads = v.get("reads") or ""
+        params = v.get("params") or {}
+        label = v.get("name") or v.get("id")
+        if typ == "v":
+            key = reads.split(":", 1)[1] if reads.startswith("dataLayer:") else params.get("name")
+            if not key:
+                continue
+            root = re.split(r"[.\[]", key)[0]
+            if root.startswith("gtm") or root == "event" or root in pushed:
+                continue
+            if re.search(r"""['"]?\b%s\b['"]?\s*:""" % re.escape(root), tag_text):
+                continue      # a tag of the container pushes it itself
+            near = sorted(k for k in pushed if _norm_key(k) == _norm_key(root))
+            found.append({"what": "Data Layer variable %s reads %s, a key the custom pixel never pushes%s: always "
+                                  "undefined in the sandbox" % (label, key, " (it pushes %s)" % ", ".join(near) if near else ""),
+                          "variable": label, "key": key, "pushed_instead": near})
+        elif typ == "j":
+            path = reads.split(":", 1)[1] if reads.startswith("JS variable:") else params.get("name")
+            if not path:
+                continue
+            root = re.split(r"[.\[]", path.replace("window.", "", 1))[0]
+            if root in SANDBOX_GLOBALS or root in made:
+                continue
+            if re.search(r"""(?:\bvar\s+|\bwindow\.)%s\b\s*=""" % re.escape(root), tag_text):
+                continue      # a Custom HTML tag of the container creates it
+            hint = (" (the pixel pushes %s to the dataLayer: a Data Layer variable reads it)" % root) if root in pushed else (
+                " (page globals such as Shopify or meta do not exist in the sandbox)")
+            found.append({"what": "JavaScript variable %s reads the global %s, which the custom pixel never creates: "
+                                  "always undefined in the sandbox%s" % (label, path, hint),
+                          "variable": label, "global": path})
+    return found
+
+
+def consent_map_checks(pixels):
+    """A Consent Mode type set from another API boolean than the one it stands for (from the pixel's code)."""
+    found = []
+    for r in pixels:
+        for x in r.get("consent", {}).get("consent_map", []):
+            want = CONSENT_SOURCE.get(x["type"])
+            fol = x["follows"]
+            if x["mode"] != "update" or not want:
+                continue
+            allowed = [f for f in fol if f.endswith("Allowed")]
+            if fol == ["granted"]:
+                found.append({"what": "Consent Mode update sets %s to granted whatever the visitor chooses" % x["type"]})
+            elif allowed and want not in allowed:
+                why = ""
+                if x["type"].startswith("ad_") and "saleOfDataAllowed" in allowed:
+                    why = (": sale of data (sharing with third parties, an opt-out in some regions) is a separate "
+                           "choice from marketing, so it can stay allowed when marketing is refused")
+                found.append({"what": "Consent Mode update sets %s from %s, not from %s%s"
+                                      % (x["type"], " and ".join(allowed), want, why)})
+    return found
 
 
 def cross_check(page, pixels, view, codes=()):
@@ -253,8 +443,11 @@ def cross_check(page, pixels, view, codes=()):
         if p in gtm_carriers:
             continue
         if p["type"] == "APP":
-            if p.get("vendor"):
-                sources.append("Shopify app " + p["vendor"].replace(" (to confirm)", ""))
+            v = (p.get("vendor") or "").replace(" (to confirm)", "")
+            if v in APP_FUNCTION:
+                other_apps.append("%s (%s)" % (v, APP_FUNCTION[v]))
+            elif v:
+                sources.append("Shopify app " + v)
             else:
                 other_apps.append(str(p.get("app_id")))
         else:
@@ -269,9 +462,14 @@ def cross_check(page, pixels, view, codes=()):
     if other_apps:
         # apps whose pixel serves the app itself (reviews, wishlist, loyalty...) cannot move to a tag manager:
         # listed apart, as sources whose vendor and purposes are still to check
-        found.append({"what": "%d other app pixel(s), vendor to identify (often the app's own function: reviews, "
+        found.append({"what": "%d other app pixel(s), serving the app itself or vendor to identify (often reviews, "
                               "wishlist, loyalty): sources to list, check their purposes" % len(other_apps),
                       "sources": ["Shopify app " + a for a in other_apps]})
+    al = page.get("async_load") or {}
+    if al.get("count"):
+        found.append({"what": "%d app script(s) loaded by the theme's asyncLoad (Script Tag API), outside the pixel sandbox "
+                              "and Shopify's consent purposes: sources to list, find which ones track and how they get "
+                              "consent" % al["count"], "sources": al["hosts"]})
     # the same vendor loaded by its app and elsewhere with another ID: scattered, not a duplicate
     elsewhere = {}
     for where, vs in [("page", page.get("vendors_in_page", {}))] + [("custom pixel", r.get("vendors", {})) for r in pixels] \
@@ -299,6 +497,9 @@ def cross_check(page, pixels, view, codes=()):
         if where and not i.startswith("GT-"):
             found.append({"what": "same Google ID loaded by the Google & YouTube app and by the %s" % " and the ".join(where),
                           "id": i})
+    found += consent_map_checks(pixels)
+    if view:
+        found += sandbox_read_checks(page, pixels, view)
     if view:
         texts = {}
         for p in pixels:
@@ -357,6 +558,8 @@ def main(argv=None):
         print("Pixel    : %s %s (%s sandbox) %s | %s%s" % (p["type"], p["id"], p["sandbox"], label, held, extra))
         if p.get("code_url") and p.get("name") is not None:
             print("           code: " + p["code_url"])
+    if page.get("async_load"):
+        print("asyncLoad: %d app script(s) from %s" % (page["async_load"]["count"], ", ".join(page["async_load"]["hosts"])))
     if page.get("shopify_own_pixels"):
         print("           + %d pixels of Shopify itself (shopify-...), left out: nothing to audit" % page["shopify_own_pixels"])
     for r in pixels:
@@ -369,8 +572,15 @@ def main(argv=None):
               % (r["file"], ", ".join(r["loads"]) or "no Google script", ", ".join(r["tag_ids"]),
                  "checkout only" if r["checkout_only"] else "whole site", ", ".join(r["events_standard"]) or "none",
                  (" + custom " + ", ".join(r["events_custom"])) if r["events_custom"] else "", "; ".join(how) or "nothing found"))
+        for mode in ("default", "update"):
+            m = ["%s <- %s" % (x["type"], "+".join(x["follows"])) for x in c.get("consent_map", []) if x["mode"] == mode]
+            if m:
+                print("           Consent Mode %s: %s" % (mode, ", ".join(m)))
         for x in c["pushed"]:
             print("           pushes %s = %s (%s)" % (x["key"], x["value"], x["form"]))
+        keys = sorted({k for x in r.get("datalayer_pushes", []) for k in x["keys"]})
+        if keys:
+            print("           dataLayer keys pushed: %s" % ", ".join(keys))
         if c["wrong_keys"]:
             print("           reads %s on the pixel's customerPrivacy object: a key of the storefront API, always undefined here"
                   % ", ".join(c["wrong_keys"]))

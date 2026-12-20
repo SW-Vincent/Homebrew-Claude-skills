@@ -105,6 +105,9 @@ def fix_mojibake(s):
                 continue
     return s
 
+# client-code tag parameters kept whole in the view
+WHOLE_PARAMS = {"vtp_html", "vtp_eventSettingsTable", "vtp_configSettingsTable", "vtp_eventParameters", "vtp_fieldsToSet"}
+
 
 def short(s, n=140):
     s = re.sub(r"\s+", " ", str(s)).strip()
@@ -1105,8 +1108,10 @@ def gtm_client(text, include_infra):
         row = {"platform": "GTM", "id": str(t.get("tag_id")), "index": j, "name": None, "type": f,
                "infrastructure": f in GTM_INFRA,
                "status": "paused" if f == "__paused" else "active",
-               "params": {k[4:]: (str(_gtm_render(v, macros)) if k == "vtp_html" else short(_gtm_render(v, macros), 300))
-                          for k, v in t.items() if k.startswith("vtp_")},  # custom HTML kept whole: it must be read in full
+               # custom HTML kept whole: it must be read in full; settings tables too, since checks look for a
+               # key missing from them (a cut table would hide the currency or transaction_id it holds)
+               "params": {k[4:]: (str(_gtm_render(v, macros)) if k in WHOLE_PARAMS else short(_gtm_render(v, macros), 300))
+                          for k, v in t.items() if k.startswith("vtp_")},
                "firing": firing[j], "blocking": blocking[j],
                "once": "once_per_load" if t.get("once_per_load") else ("once_per_event" if t.get("once_per_event") else "unlimited"),
                # native per-tag consent ("Additional consent checks"): list of required consent types

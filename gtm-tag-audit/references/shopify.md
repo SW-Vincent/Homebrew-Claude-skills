@@ -42,12 +42,35 @@ The code of a custom pixel is public: it is served at its sandbox address
 (`https://<shop>/web-pixels@<version>/custom/web-pixel-<id>@<scriptVersion>/sandbox/modern/`, also visible in
 the page's frames). It is a source of the audit like the container: it decides which GTM loads, which events
 are pushed to the dataLayer and in what form, and how consent reaches the container. Read it before judging
-the container's consent conditions, and list it in the source table. With `--view`, the script cross-checks the
-container: the same Google ID loaded by the Google & YouTube app and by the container, the page or a pixel,
-the same vendor ID (Meta pixel ID, TikTok pixel code...) loaded by its app and by the container, the page or a
-pixel, the same vendor loaded by its app and elsewhere with another ID, and the sources that load tags (family 3:
-more than one is scattered; app pixels whose vendor is not identified are listed apart: they often serve the app
-itself, reviews or wishlist, and cannot move to a tag manager, but their purposes still count), and a consent value the container compares to `granted` while the pixel pushes a boolean.
+the container's consent conditions. **In the workbook**, the pixel's code and the page each get a row of the
+source table next to the container (platform "Shopify", container "custom pixel <id> (<name>)", version
+"script <scriptVersion>", source "Pixel code"; the page as "Page HTML"). App pixels and asyncLoad scripts are
+not sources read: they go in the findings (family 3), with their app and purposes.
+
+What the script gives, from the page and the pixel's code:
+- each pixel, its purposes and sandbox; the app behind an app pixel, by its app ID (the same in every shop:
+  Google & YouTube, TikTok, Klaviyo, Swym) or else by its configuration keys ("to confirm"); an app it cannot
+  name is "vendor to identify, app N";
+- the **apps loaded by the theme's `asyncLoad`** (Script Tag API, e.g. reviews, Instagram feeds, email tools):
+  plain scripts on window load, outside the pixel sandbox and Shopify's consent purposes, so each one handles
+  consent itself or not. Mostly widgets; list them as sources and say which ones track;
+- in the pixel's code: the dataLayer keys it pushes, by event, the globals it creates, and **which API boolean
+  each Consent Mode type follows** (`ad_user_data <- marketingAllowed`...).
+
+With `--view`, it cross-checks the container:
+- the same Google ID loaded by the Google & YouTube app and by the container, the page or a pixel; the same
+  vendor ID (Meta pixel ID, TikTok pixel code...) loaded by its app and elsewhere; the same vendor loaded by its
+  app and elsewhere with another ID (scattered, not a duplicate);
+- the sources that load tags (family 3: more than one is scattered; app pixels serving the app itself, such as
+  a wishlist, or whose vendor is not identified are listed apart: they cannot move to a tag manager, but their
+  purposes still count);
+- **what the container reads that the pixel never creates.** In the sandbox, the container sees only the keys
+  the pixel pushes and the globals it creates: no page globals (`Shopify`, `meta`, `ShopifyAnalytics`), no
+  theme dataLayer. A Data Layer variable on a key never pushed (`clientId` while the pixel pushes `client_id`),
+  or a JavaScript variable on a global the pixel never creates (often a key it pushes, `data`, read as a global),
+  is always undefined: every tag that sends it sends nothing in that field;
+- a consent value the container compares to `granted` while the pixel pushes a boolean.
+
 Constant variables are resolved, so an export (`{{GA4 ID}}`) is cross-checked like client code. Shopify's own
 pixels (`shopify-...`) are only counted: they carry no vendor to audit.
 
@@ -58,7 +81,7 @@ pixels (`shopify-...`) are only counted: they carry no vendor to audit.
 | **GTM in a custom pixel, whole site** | custom pixel (often named "GTM") subscribed to `page_viewed` and product events; no GTM in the page | read its code; empty purposes = loaded before any choice; sandbox URL and click IDs; clicks and forms only through published custom events |
 | **Hybrid: GTM in the theme + a pixel for the checkout** | GTM in the page (or injected by a script) **and** a custom pixel subscribed to `checkout_*` events, or loading GTM only on `/checkouts/` | two contexts: consent, Consent Mode and duplicates to check in **each**; a pixel that also publishes `page_viewed` doubles the page views |
 | **Checkout dataLayer pixel for server-side tagging** | custom pixel named after Elevar, Addingwell, Stape, "checkout dataLayer"; calls the vendor's domain | no web GTM in the checkout: what the server relays is not visible (asterisk); check the consent the pixel passes on |
-| **App pixels next to GTM** | Google & YouTube app (`google_tag_ids`), Meta, TikTok, Pinterest apps, tags hard-coded in the theme | family 3: each app or theme tag is a source next to GTM (scattered, "to watch"); the same ID twice is a duplicate ("to fix"); the app's configuration in the page proves it is installed |
+| **App pixels next to GTM** | Google & YouTube app (`google_tag_ids`), Meta, TikTok, Pinterest, Klaviyo apps, tags hard-coded in the theme, app scripts in the theme's `asyncLoad` | family 3: each app or theme tag is a source next to GTM (scattered, "to watch"); the same ID twice is a duplicate ("to fix"); the app's configuration in the page proves it is installed |
 | **Migrated pixels** | "Google Analytics tag (migrated)", "Meta pixel (migrated)", created by Shopify from old scripts | often forgotten next to the app or GTM: scattered, often duplicates |
 | **Headless storefront** | no pixel configuration on the storefront page | the storefront is outside Shopify; its pixels show only in the checkout |
 
@@ -77,10 +100,18 @@ it sets from the Customer Privacy API. Describe it as such; its behaviour is con
 ## 5. Verdicts
 
 - Pixel with empty purposes (or SALE_OF_DATA only) that loads GTM or a vendor: loaded before any choice in
-  consent regions: "to confirm*", with the test (network requests from the sandbox before the choice). It is
-  sound when its code sets Consent Mode denied by default and updates it from the API (Advanced, described as
-  such), and when the container's tags wait for the consent value it pushes; Advanced against Basic is then
-  "to decide" (family 2).
+  consent regions: "to confirm*", with the test (network requests from the sandbox before the choice). When
+  its code sets Consent Mode denied by default and updates each type from the matching API boolean (Advanced,
+  described as such) and the container's tags wait for the consent value it pushes, the code is sound but
+  Google tags still send cookieless pings before the choice: "to watch" (OK needs the live check), and
+  Advanced against Basic is a separate "to decide" for the client (family 2).
+- A Consent Mode type set from another boolean than its own (the script's mapping line): "to fix" when the
+  pixel's code was read. The usual case is `ad_user_data` (or another `ad_` type) set from `saleOfDataAllowed`
+  alone: sale of data is a separate Shopify choice (sharing with third parties, an opt-out in some regions),
+  so it can stay allowed when marketing is refused, and user data then goes to Google Ads (enhanced
+  conversions) without advertising consent. `marketingAllowed && saleOfDataAllowed` is stricter and sound.
+- A container variable that reads a key or a global the pixel never creates: "to fix", naming the tags and
+  fields that send nothing (and the key the pixel pushes instead, when the script finds a near match).
 - Google tags (GA4, Google Ads) running in a custom pixel: Google states this is not a supported
   implementation (no support, possible losses: URL and click IDs of the sandbox, Preview mode, enhanced
   conversions, cross-domain): "to watch". Google recommends its Google & YouTube app, which cannot carry GTM
