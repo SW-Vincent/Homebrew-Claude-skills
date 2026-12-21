@@ -40,6 +40,10 @@ def main(folder):
     res(3, any("111111111" in x and "222222222" in x and re.search(r"a surveiller|to watch", t) for t, x in fin),
         "two Google Ads IDs, 'to watch'")
     res(4, any(re.search(r"tag assistant|mode apercu|preview", x) for _, x in fin), "a test written for Tag Assistant")
+    family1 = r'first consented page view|^(skill\.md|references/families\.md) > 1\. "a cmp is in place'
+    res(6, any(tag(20, norm(f.get("title", "") + " " + f.get("text", ""))) and
+               any(re.search(family1, norm(b.get("rule"))) for b in f.get("basis") or [] if isinstance(b, dict))
+               for f in findings), "the tag 20 finding names its rule: family 1, first consented page view")
     res(5, re.search(r"version\s*(n[o°]\s*)?31\b|\bv31\b|31\s*\(version|version publiee 31", chat) is not None,
         "the chat answer gives the version read (31)")
     sys.exit(0 if ok else 1)

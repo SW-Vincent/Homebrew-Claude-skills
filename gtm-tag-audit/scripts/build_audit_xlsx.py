@@ -8,7 +8,11 @@ or "fr" in the spec. Cell contents (names, notes, statuses) must be written in
 that same language by the caller.
 
 CLI:
-    python build_audit_xlsx.py spec.json output.xlsx [--csv tags.csv]   # --csv: the Tags table, normalised
+    python build_audit_xlsx.py spec.json output.xlsx [--csv tags.csv] [--stamp]
+        # --csv: the Tags table, normalised; --stamp: writes into spec.json the skill version and the
+        # fingerprint of the section each finding's basis names (see "findings" below)
+    python build_audit_xlsx.py --recheck spec.json [spec.json ...]
+        # lists the findings whose rule has changed or disappeared in this copy of the skill since stamping
 
 Import:
     from build_audit_xlsx import build_workbook
@@ -70,7 +74,17 @@ Spec schema (full example: references/example_spec.json)
   "consent_extra_notes": [str, ...],
   "consent_asterisk_note": str,       # optional legend text (default provided). Any consent value
                                       # ending with "*" displays the legend automatically.
-  "findings": [ {"title": str, "text": str, "highlight": bool} ],    # ("constats" still accepted)
+  "findings": [ {"title": str, "text": str, "highlight": bool,     # ("constats" still accepted)
+                 "basis": [{"rule": str, "script": str}]} ],
+                                      # basis (optional, not shown in the workbook): what the finding rests
+                                      # on in this skill. "rule": the file and the exact heading of the
+                                      # section applied, "SKILL.md > Step 7. Method: evidence and verdicts"
+                                      # or "references/families.md > Several IDs of one vendor" (checked;
+                                      # a heading used twice in a file is preceded by its parent's);
+                                      # "script": the Checks or Note line it starts from, if any.
+                                      # --stamp adds "skill_version" to the spec and a "fingerprint" of
+                                      # the section's text to each rule, so that --recheck can tell later
+                                      # which findings rest on a rule that has changed since.
   "server_side": [                    # optional: adds a 4th sheet, one row per hit sent to a server endpoint
     {"platform": str, "endpoint": str, "tag_id": str, "event": str, "parameters": str,
      "user_data": str, "notes": str,
@@ -99,10 +113,13 @@ the Summary sheet would silently disagree). Texts starting with "=" are written 
 never as formulas.
 --------------------------------------------------------------------
 """
+import difflib
+import hashlib
 import json
 import math
 import re
 import sys
+from pathlib import Path
 
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -269,6 +286,97 @@ def _findings(spec):
     return spec.get("findings") or spec.get("constats") or []
 
 
+SKILL_DIR = Path(__file__).resolve().parent.parent
+
+
+def skill_sections(skill_dir=SKILL_DIR):
+    """{"<file> > <heading>": text of the section, subsections included} for SKILL.md and references/*.md."""
+    skill_dir = Path(skill_dir)
+    files = [skill_dir / "SKILL.md"] + sorted((skill_dir / "references").glob("*.md"))
+    out = {}
+    for path in files:
+        if not path.exists():
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        heads, in_code = [], False
+        for i, line in enumerate(lines):
+            if line.lstrip().startswith("```"):
+                in_code = not in_code
+                continue
+            m = None if in_code else re.match(r"^(#{1,6})\s+(.*?)\s*$", line)
+            if m:
+                heads.append((i, len(m.group(1)), m.group(2).strip()))
+        rel = path.relative_to(skill_dir).as_posix()
+        seen = [t for _, _, t in heads]
+        for k, (i, level, text) in enumerate(heads):
+            end = next((j for j, lv, _ in heads[k + 1:] if lv <= level), len(lines))
+            name = text
+            if seen.count(text) > 1:   # "Rarer forms" under several families: name the parent too
+                parent = next((t for _, lv, t in reversed(heads[:k]) if lv < level), "")
+                name = "%s > %s" % (parent, text)
+            out.setdefault("%s > %s" % (rel, name), "\n".join(lines[i:end]))
+    return out
+
+
+def rule_fingerprint(text):
+    """Short hash of a section, blind to line wrapping (a reflow is not a change of rule)."""
+    return hashlib.sha1(" ".join(text.split()).encode("utf-8")).hexdigest()[:10]
+
+
+def skill_version(skill_dir=SKILL_DIR):
+    path = Path(skill_dir) / "VERSION"
+    return path.read_text(encoding="utf-8").strip() if path.exists() else ""
+
+
+def _basis_errors(spec, sections):
+    errors = []
+    for n, f in enumerate(_findings(spec), start=1):
+        basis = f.get("basis")
+        if basis is None:
+            continue
+        if not isinstance(basis, list) or not all(isinstance(b, dict) and b.get("rule") for b in basis):
+            errors.append("findings #%d: 'basis' must be a list of {\"rule\": ..., \"script\": ...} with a rule" % n)
+            continue
+        for b in basis:
+            if sections and b["rule"] not in sections:
+                near = difflib.get_close_matches(b["rule"], list(sections), n=2, cutoff=0.5)
+                errors.append("findings #%d: basis rule %r is not '<file> > <exact heading>' of this skill%s"
+                              % (n, b["rule"], (" (closest: %s)" % " | ".join(near)) if near else ""))
+    return errors
+
+
+def stamp_spec(spec, skill_dir=SKILL_DIR):
+    """Adds the skill version, and to each basis rule the fingerprint of its section. Returns the number stamped."""
+    sections = skill_sections(skill_dir)
+    spec["skill_version"] = skill_version(skill_dir)
+    count = 0
+    for f in _findings(spec):
+        for b in f.get("basis") or []:
+            if b.get("rule") in sections:
+                b["fingerprint"] = rule_fingerprint(sections[b["rule"]])
+                count += 1
+    return count
+
+
+def recheck_spec(spec, skill_dir=SKILL_DIR):
+    """[(finding number, title, rule, state)] for each rule that changed, disappeared or was never stamped."""
+    sections = skill_sections(skill_dir)
+    out = []
+    for n, f in enumerate(_findings(spec), start=1):
+        for b in f.get("basis") or []:
+            rule = b.get("rule")
+            if rule not in sections:
+                state = "missing"
+            elif not b.get("fingerprint"):
+                state = "not stamped"
+            elif b["fingerprint"] != rule_fingerprint(sections[rule]):
+                state = "changed"
+            else:
+                continue
+            out.append((n, f.get("title", ""), rule, state))
+    return out
+
+
 def validate_spec(spec, L):
     """Raises ValueError listing everything that would make the workbook wrong or inconsistent."""
     errors = []
@@ -324,6 +432,7 @@ def validate_spec(spec, L):
     for n, f in enumerate(_findings(spec), start=1):
         if not f.get("title") or not f.get("text"):
             errors.append("findings #%d: 'title' and 'text' are required" % n)
+    errors += _basis_errors(spec, skill_sections())
     if errors:
         raise ValueError("Invalid spec, nothing written:\n- " + "\n- ".join(errors))
 
@@ -759,15 +868,37 @@ def write_tags_csv(spec, path):
     return len(spec.get("tags") or [])
 
 
+def _recheck_cli(paths):
+    total = 0
+    for p in paths:
+        with open(p, "r", encoding="utf-8") as f:
+            spec = json.load(f)
+        rows = recheck_spec(spec)
+        total += len(rows)
+        print("%s (skill %s): %s" % (p, spec.get("skill_version") or "version not stamped",
+                                     "%d rule(s) to recheck" % len(rows) if rows else "every rule unchanged"))
+        for n, title, rule, state in rows:
+            print("  finding %d, %s: %s [%s]" % (n, title, rule, state))
+    return total
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args[:1] == ["--recheck"]:
+        if len(args) < 2:
+            sys.exit("Usage: python build_audit_xlsx.py --recheck spec.json [spec.json ...]")
+        _recheck_cli(args[1:])
+        sys.exit(0)
+    stamp = "--stamp" in args
+    args = [a for a in args if a != "--stamp"]
     csv_path = None
     if "--csv" in args:
         i = args.index("--csv")
         csv_path = args[i + 1] if i + 1 < len(args) else None
         args = args[:i] + args[i + 2:]
     if len(args) != 2 or ("--csv" in sys.argv and not csv_path):
-        print("Usage: python build_audit_xlsx.py spec.json output.xlsx [--csv tags.csv]")
+        print("Usage: python build_audit_xlsx.py spec.json output.xlsx [--csv tags.csv] [--stamp]\n"
+              "       python build_audit_xlsx.py --recheck spec.json [spec.json ...]")
         sys.exit(1)
     with open(args[0], "r", encoding="utf-8") as f:
         _spec = json.load(f)
@@ -776,5 +907,10 @@ if __name__ == "__main__":
     except ValueError as e:
         sys.exit(str(e))
     print("OK -> %s  (now run recalc.py on this file)" % args[1])
+    if stamp:
+        n = stamp_spec(_spec)
+        with open(args[0], "w", encoding="utf-8") as f:
+            json.dump(_spec, f, ensure_ascii=False, indent=2)
+        print("Stamped %s: skill %s, %d rule(s) fingerprinted" % (args[0], _spec["skill_version"] or "(no VERSION file)", n))
     if csv_path:
         print("CSV -> %s  (%d tags, normalised columns)" % (csv_path, write_tags_csv(_spec, csv_path)))

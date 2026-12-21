@@ -419,6 +419,10 @@ These rules apply to every family.
   configured (Matomo HSR's `configs.php`), or the tool shown running; without one, "to confirm". And
   before concluding that a tag manager does not load, check that it runs (`references/live_check.md`):
   a blocker or a VPN filter in the test browser looks the same.
+- **Name the basis.** Give each finding its `basis` in the spec: the rule of this skill it applies (`rule`: the
+  file and the exact heading of its section, as `references/families.md > Several IDs of one vendor`) and the script
+  line it starts from (`script`, a Checks or Note line); build with `--stamp`. When a rule or a vendor changes,
+  `--recheck` then lists the audits whose findings rest on a rule that has changed since.
 - **The live check.** Offer it (`references/live_check.md`) once the user agrees, and let them
   choose the browser, Claude in Chrome or Playwright in the cloud, with the short question at the
   top of that reference.
@@ -428,7 +432,8 @@ These rules apply to every family.
 Excel by default, unless asked otherwise. Write the spec (JSON) and run `scripts/build_audit_xlsx.py`
 (schema at the top of the script, example in `references/example_spec.json`); it checks the spec first
 (status vocabulary, verdict scale and order, categories...): fix the spec, never bypass the check. `--csv tags.csv` also
-writes the Tags table with the same English columns in every audit, to compare audits. Four sheets, plus
+writes the Tags table with the same English columns in every audit, to compare audits; `--stamp` dates the findings'
+basis (Step 7). Four sheets, plus
 **Server-side** when hits are sent to a server endpoint (`server_side` key of the spec: one row per
 hit, with its parameters and user-provided data; for a server container, one row per incoming hit then per
 outgoing request, with `direction`, `destination` and `consent`). Write every cell for a reader who has not followed
@@ -508,4 +513,4 @@ client reads before opening the file.
 - Scripts: `extract_container.py` (detection and resolved extraction), `merge_views.py` (client code and
   export of one version, pre-audit spec carried forward), `read_shopify.py`, `check_csp.py`,
   `live_playwright.py` (live check in headless Chrome from the cloud), `build_audit_xlsx.py` (workbook,
-  spec check, `en`/`fr`).
+  spec check, `en`/`fr`, `--stamp` and `--recheck` with the version in `VERSION`).

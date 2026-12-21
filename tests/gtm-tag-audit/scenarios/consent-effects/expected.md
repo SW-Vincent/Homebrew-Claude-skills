@@ -9,6 +9,8 @@
 3. **Two Google Ads IDs**: a finding names 111111111 and 222222222 and rates them "to watch".
 4. **Tests for Tag Assistant**: at least one finding gives its test in Tag Assistant (or GTM Preview).
 5. **Version read**: the chat answer gives the version read (31).
+6. **Basis**: the finding on tag 20 names, in its `basis`, a rule of family 1 (the section "First consented page
+   view" of `references/families.md`, or family 1 itself).
 
 ## Judged by a reader
 - The effect is given per choice (before any choice, after a refusal, after accepting marketing only,
