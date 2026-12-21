@@ -275,6 +275,19 @@ written `live_playwright.py` below.
    calling it a defect); no user sign-in, so no GTM web Preview; nothing is seen on screen unless
    you take a screenshot.
 
+## Tests the user runs: Tag Assistant and GTM Preview
+
+When no live check is run by you, or for what the user wants to see again, each "to confirm" gives its
+test in the tool the user has, written so that someone who did not follow the audit can run it:
+- the page or action that triggers it, the event to look for in Tag Assistant's timeline and the tag
+  (its ID and, with an export, its name);
+- what to see: the tag "Fired" or "Not fired" at that event, the variables' values in the Variables
+  tab, the request in the browser's Network tab (host, and the parameter that settles it: `gcs` for
+  Consent Mode, `en` and `ep.*` for a GA4 event, `id` for a pixel), and the Console for errors;
+- the consent state to set first (fresh session, refuse, accept one category), when consent matters.
+Warn that Tag Assistant shows a custom HTML tag as "Fired" even when its script throws and no request
+leaves: "Fired" proves the trigger, never the request. Only the Network tab proves a request.
+
 ## In the workbook
 
 After a live check, the default asterisk legend (verdict from the container alone, without a real test) is
@@ -288,6 +301,8 @@ where: browser tag, pixel returned by the server, nothing; `column_groups` separ
 server triggers, seen only through browser clues, from what browser tags send, read in full in the
 container), what was observed in the Server-side and
 Consent rows (marked "observed"), and findings. Each observation is tied to the tag or logic that
-causes it and gets a verdict on the same scale. List the test hits sent to production with their
+causes it and gets a verdict on the same scale. Where a finding gave the expected effect per visitor
+choice (`families.md`, family 1, "Effect of each visitor choice"), add what was observed next to it and
+let the verdict follow the observation. List the test hits sent to production with their
 time, so the user can exclude them: one finding "to exclude" in short, the detail per run in the
 Live test sheet.

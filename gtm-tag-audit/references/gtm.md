@@ -292,6 +292,11 @@ by Google since the shutdown: observe it, never assume it.
 
 ## 6. Identify the vendor of a custom template
 
+One publisher can have several tools with different purposes: never merge them. Microsoft is the usual
+trap: Microsoft Advertising UET (advertising and conversions, `bat.bing.com`, numeric tag ID, `uetq`) is
+not Microsoft Clarity (session recordings and heatmaps, `clarity.ms`, alphanumeric project ID,
+`clarity(...)`), even when a gallery template name or a single "Microsoft" vendor in the CMP covers both.
+
 The function name never gives the vendor. In order of reliability:
 
 1. **Interface export**: `customTemplate[].name` and `galleryReference`.

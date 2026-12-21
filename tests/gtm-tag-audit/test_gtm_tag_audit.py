@@ -534,6 +534,45 @@ class Extraction(unittest.TestCase):
         self.assertIn("trigger group 1_8", unused[0])
         self.assertNotIn("1_4", unused[0])
         self.assertNotIn("1_9", unused[0])
+        # a member on the CMP's choice event, with no condition, waits for the choice: no check (issue #21)
+        self.assertFalse([c for c in view["checks"] if "trigger group" in c])
+
+    def test_trigger_group_with_a_consent_condition(self):
+        """Issue #21: a conversion fired by a trigger group whose member is the CMP's ready event with a consent
+        condition reads consent once per page; a later choice is never acted on."""
+        js = """var data = {"resource": {"version":"1","macros":[{"function":"__e"},{"function":"__v","vtp_name":"gtm.triggers"},
+{"function":"__v","vtp_name":"consent.marketing"}],
+"tags":[{"function":"__awct","tag_id":5,"vtp_conversionId":"1"},
+{"function":"__tg","vtp_triggerIds":["list","1_9_3","1_9_4"],"vtp_uniqueTriggerId":"1_9","tag_id":20},
+{"function":"__tg","vtp_isListeningTag":true,"vtp_firingId":"1_9_3","tag_id":21},
+{"function":"__tg","vtp_isListeningTag":true,"vtp_firingId":"1_9_4","tag_id":22}],
+"predicates":[{"function":"_eq","arg0":["macro",0],"arg1":"purchase"},{"function":"_eq","arg0":["macro",0],"arg1":"cmp_ready"},
+{"function":"_eq","arg0":["macro",0],"arg1":"gtm.triggerGroup"},{"function":"_re","arg0":["macro",1],"arg1":"(^$|((^|,)1_9($|,)))"},
+{"function":"_eq","arg0":["macro",2],"arg1":"granted"}],
+"rules":[[["if",0],["add",2]],[["if",1,4],["add",3]],[["if",2,3],["add",0]]]}};"""
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, view = extract(write(tmp, "gtm-GTM-ABC1234.js", js))
+        tg = [c for c in view["checks"] if "trigger group" in c]
+        self.assertEqual(len(tg), 1, view["checks"])
+        self.assertIn("tag 5 fires through trigger group 1_9", tg[0])
+        # the container ID comes from the file name when the client code does not carry it
+        self.assertEqual((view["meta"]["container_public_id"], view["meta"]["container_public_id_from"]),
+                         ("GTM-ABC1234", "file name"))
+        # export form: the group's members are triggers of their own
+        import extract_container as ec
+        rows = [{"id": "5", "status": "active", "firing": [{"id": "30", "name": "Group - purchase after consent",
+                                                             "type": "TRIGGER_GROUP", "group_of": ["31", "32"]}]}]
+        trig = {"31": {"conditions": ["{{_event}} EQUALS purchase"]},
+                "32": {"conditions": ["{{_event}} EQUALS cmp_ready", "{{CMP - marketing}} EQUALS true"]}}
+        self.assertIn("trigger group Group - purchase after consent", ec.trigger_group_consent_checks(rows, trig)[0])
+        # a member on the CMP's own ready event with any other condition (a template variable reading the CMP's
+        # cookie): read once, when the CMP fires it (two real pre-audits, 2026-12-16)
+        trig["32"]["conditions"] = ["{{_event}} EQUALS tarteaucitronReady", "{{Template - services}} CONTAINS !tiktok=true"]
+        self.assertEqual(len(ec.trigger_group_consent_checks(rows, trig)), 1)
+        trig["32"]["conditions"] = ["{{_event}} EQUALS cmp_consent_given"]
+        self.assertEqual(ec.trigger_group_consent_checks(rows, trig), [])
+        trig["32"]["conditions"] = ["{{_event}} EQUALS gtm.js", "{{Page URL}} CONTAINS /checkout"]
+        self.assertEqual(ec.trigger_group_consent_checks(rows, trig), [])
 
     def test_client_view_lists_what_variables_read(self):
         code = "function(){var s=document.querySelector('.step');return s?s.dataset.step:undefined}" + " " * 80 + "//end"
@@ -943,6 +982,20 @@ class TestMergeViews(unittest.TestCase):
         e["tags"][3]["consent_native"], e["tags"][3]["consent_types"] = "NEEDED", ["ad_storage"]
         next(t for t in c["tags"] if str(t["id"]) == str(tid))["consent_native"] = ["ad_storage"]
         self.assertEqual(merge_views.merge(c, e)["merge_report"]["consent_mismatch"], [])
+
+    def test_compare_specs_drafts_what_changes(self):
+        """Issue #21: a delivered audit updated in place lists what changes (findings, verdicts, tag statuses)."""
+        old = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
+        new = copy.deepcopy(old)
+        new["findings"][5]["title"] = new["findings"][5]["title"].replace("To confirm", "To fix")
+        removed = new["findings"].pop(3)
+        new["tags"][-1]["status"] = "Active"
+        got = merge_views.compare_specs(old, new)
+        self.assertIn({"change": "verdict changed", "finding": "GTM tag 11 (Criteo) reads the product ID in the page",
+                       "from": "To confirm", "to": "To fix"}, got)
+        self.assertIn("finding removed", [c["change"] for c in got if c.get("finding") and c["finding"] in removed["title"]])
+        self.assertIn("tag status changed", [c["change"] for c in got])
+        self.assertEqual(merge_views.compare_specs(old, old), [])
 
     def test_pre_audit_spec_carried_forward(self):
         # the spec of the example container (the workbook's example spec describes another container, issue #26)

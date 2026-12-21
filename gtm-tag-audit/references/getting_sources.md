@@ -42,6 +42,24 @@ configuration (a geolocation block injected by the server reflects the request t
 file, not necessarily the visitor). Such a loader often takes other parameters than `?id=` (`?awl=`,
 a random path). Say in the source limits which file was read.
 
+## A pre-audit compared with the workspace
+
+A user who opens the GTM workspace next to a pre-audit often thinks the two differ. Say which version
+was read (`container_version` in the view, and the date), and why client code looks unlike the
+workspace: no tag, trigger or variable names; infrastructure tags (listeners, trigger groups) that the
+interface hides; settings made on the Google Ads side (Google tag settings, conversions defined in Google
+Ads) that the workspace does not show as tags; triggers merged into conditions. To check it is the same
+content: the workspace's base version (the published version it starts from) and its count of changes
+not yet published, then the same tag IDs (`tag_id` in client code = the tag ID in the interface).
+
+## Cited is not loaded; another platform's container
+
+A container cited in the page is not a container loaded: check that the snippet can run (a data layer
+defined as a plain object just before it makes `push` throw, and the container is never inserted) and
+which data layer name it really uses (`l=` in its URL). A third-party platform's own container
+(ticketing, white-label shop) next to the client's is a source of its own: compare vendors, consent state
+and the shared data layer; the action goes to the platform (`families.md`, family 3, rarer forms).
+
 ## Two levels of one version
 
 A pre-audit (client code) is often followed by a full audit (export)
@@ -57,3 +75,10 @@ the tags the pre-audit could not see, reports any difference between the two fil
 is in both: a difference means they are not the same version), and lists the findings that cite a
 changed tag: re-read those, then reword triggers, blockers and the scope limits with what the
 export shows.
+
+**A delivered audit updated in place.** When the same version is audited again (the skill changed, a
+finding is revisited) and the site is estimated unchanged (same page elements read, or a short gap, said
+as an estimate), the audit can be updated rather than redone: keep the file names, write "version updated
+on YYYY-MM-DD" in the scope limits and the chat answer, with what changes. `scripts/merge_views.py
+--compare old_spec.json new_spec.json` drafts that list (findings added, removed, whose verdict changed),
+to reword for the reader. A new container version, or a site that changed, is a new audit.

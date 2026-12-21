@@ -26,6 +26,7 @@ Always run this on the file on disk (an attachment), never on text pasted in cha
 these files are 250-500 KB and would flood the context window.
 """
 import argparse
+import os
 import json
 import re
 import sys
@@ -858,6 +859,56 @@ def consent_vendor_checks(rows):
     return out
 
 
+
+CONSENT_WORD = re.compile(r"consent|\bcmp|didomi|axeptio|tarteaucitron|optanon|onetrust|cookiebot|usercentrics|sirdata|"
+                          r"euconsent|\btcf|granted|ad_storage|analytics_storage", re.I)
+
+
+def _reads_consent(cond):
+    """A condition that reads a consent state (not the event's name: a group member on the CMP's consent event waits
+    for the choice, which is the right way)."""
+    var, _, value = cond.strip().partition("}}")
+    if not value or re.search(r"\{\{_?event$", var.strip(), re.I):
+        return False
+    return bool(CONSENT_WORD.search(var) or CONSENT_WORD.search(value))
+
+
+def _member_reads_consent(conds):
+    """A group member that reads a consent state: a consent condition, or any condition besides its event when that
+    event is the CMP's own (tarteaucitronReady, cmp_ready...): it is then read once, when the CMP fires it."""
+    events = [c for c in conds if re.search(r"\{\{_?event\}\}", c, re.I)]
+    others = [c for c in conds if c not in events and c.strip()]
+    if any(_reads_consent(c) for c in others):
+        return True
+    return bool(others) and any(CONSENT_WORD.search(e.split("}}", 1)[-1]) or
+                                re.search(r"ready|loaded", e.split("}}", 1)[-1], re.I) for e in events)
+
+
+def trigger_group_consent_checks(rows, triggers=None):
+    """A tag fired by a trigger group whose member reads consent (family 1): a group fires once per page, when the
+    last of its members occurs, so consent is read once, at that moment; a choice made later on the page is never
+    acted on, even for a conversion. triggers: id -> trigger row (export), to read the members' conditions."""
+    out = []
+    for t in rows:
+        if t.get("infrastructure") or not str(t.get("status") or "active").startswith("active"):
+            continue
+        groups = []
+        for r in t.get("firing") or []:
+            for c in r.get("if") or []:  # client code: the group is resolved in the condition's text
+                m = re.search(r"trigger group (\S+): all of (.*?)(, fires once|$)", c)
+                members = [re.split(r" & ", x.split(" UNLESS ")[0].strip(" ()")) for x in m.group(2).split(") + (")] if m else []
+                if any(_member_reads_consent(mb) for mb in members):
+                    groups.append(m.group(1))
+            if r.get("type") == "TRIGGER_GROUP" and triggers:
+                members = [(triggers.get(str(x)) or {}).get("conditions") or [] for x in r.get("group_of") or []]
+                if any(_member_reads_consent(mb) for mb in members):
+                    groups.append(str(r.get("name") or r.get("id")))
+        if groups:
+            out.append("tag %s fires through trigger group %s, whose member reads consent: a group fires once per page, "
+                       "and the member's consent condition is read once, at that member's event: a choice made later "
+                       "on the page is never acted on, even for a conversion" % (t["id"], ", ".join(groups)))
+    return out
+
 TEST_HOST_RE = re.compile(r"(?<![a-z0-9])(preprod|pre-prod|pprod|staging|recette|test|dev|uat|qualif|integ|sandbox)"
                           r"(?![a-z])", re.I)
 
@@ -1189,6 +1240,7 @@ def gtm_client(text, include_infra):
     checks += conversion_rule_checks(settings)
     checks += google_tag_checks(out_tags)
     checks += blocker_checks(out_tags) + consent_vendor_checks(out_tags) + test_host_checks(out_tags)
+    checks += trigger_group_consent_checks(out_tags)
     ph_checks, ph_notes = placeholder_checks(out_tags)
     checks += ph_checks
     notes += ph_notes
@@ -1674,6 +1726,7 @@ def gtm_export(d, include_infra):
     checks += unused_export_elements(cv, transformations)
     checks += google_tag_checks(tags)
     checks += blocker_checks(tags) + consent_vendor_checks(tags) + test_host_checks(tags)
+    checks += trigger_group_consent_checks(tags, {str(k): trig_view(k) for k in trig})
     ph_checks, ph_notes = placeholder_checks(tags)
     checks += ph_checks
     c = cv.get("container", {})
@@ -2422,6 +2475,17 @@ def main():
                              % "; ".join(sorted(set(loose))))
         except Exception:
             pass
+    if kind == ("GTM", "client code") and not meta.get("container_public_id"):
+        # the client code carries no ID of its own in its data: take it from the file name (gtm-GTM-XXXXXXX.js) or
+        # from the code outside the data, when a single one appears there; the view says where it came from
+        i_data = text.find("var data =")
+        end = balanced_json(text, text.find("{", i_data)) if i_data >= 0 else 0
+        outside = sorted(set(re.findall(r"\bGTM-[A-Z0-9]{4,10}\b", text[:max(i_data, 0)] + text[end:])))
+        named = re.findall(r"GTM-[A-Z0-9]{4,10}", os.path.basename(a.file))
+        if named:
+            meta["container_public_id"], meta["container_public_id_from"] = named[0], "file name"
+        elif len(outside) == 1:
+            meta["container_public_id"], meta["container_public_id_from"] = outside[0], "code outside the data"
     old_didomi = sorted(set(re.findall(r"didomiVendors(?:Raw)?Consent(?:Unknown|Denied)?", text)))
     if old_didomi:
         notes.append("Didomi: the container reads %s, the deprecated format with prefixed vendor IDs (iab:, didomi:, c:) "
