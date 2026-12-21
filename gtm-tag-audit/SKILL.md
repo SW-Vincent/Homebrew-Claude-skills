@@ -427,7 +427,8 @@ These rules apply to every family.
 
 Excel by default, unless asked otherwise. Write the spec (JSON) and run `scripts/build_audit_xlsx.py`
 (schema at the top of the script, example in `references/example_spec.json`); it checks the spec first
-(status vocabulary, verdict scale and order, categories...): fix the spec, never bypass the check. Four sheets, plus
+(status vocabulary, verdict scale and order, categories...): fix the spec, never bypass the check. `--csv tags.csv` also
+writes the Tags table with the same English columns in every audit, to compare audits. Four sheets, plus
 **Server-side** when hits are sent to a server endpoint (`server_side` key of the spec: one row per
 hit, with its parameters and user-provided data; for a server container, one row per incoming hit then per
 outgoing request, with `direction`, `destination` and `consent`). Write every cell for a reader who has not followed

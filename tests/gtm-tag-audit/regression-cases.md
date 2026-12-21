@@ -195,3 +195,5 @@ its folder name here.
     before reading. Unit test.
 51. A delivered audit updated in place: `merge_views.py --compare` drafts what changes (findings added, removed,
     verdicts and tag statuses changed). Unit test.
+52. The Tags table as a normalised CSV (issue #17): `build_audit_xlsx.py --csv` writes the same English columns in
+    every audit and language, with each tag's container, version and source. Unit test.
