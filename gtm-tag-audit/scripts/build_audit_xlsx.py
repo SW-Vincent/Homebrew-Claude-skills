@@ -8,7 +8,7 @@ or "fr" in the spec. Cell contents (names, notes, statuses) must be written in
 that same language by the caller.
 
 CLI:
-    python build_audit_xlsx.py spec.json output.xlsx
+    python build_audit_xlsx.py spec.json output.xlsx [--csv tags.csv]   # --csv: the Tags table, normalised
 
 Import:
     from build_audit_xlsx import build_workbook
@@ -737,14 +737,44 @@ def build_workbook(spec: dict, output_path: str) -> str:
     return output_path
 
 
+CSV_KEYS = ["container", "version", "source"] + COLUMN_KEYS + EXTRA_KEYS
+
+
+def write_tags_csv(spec, path):
+    """The Tags table as a normalised CSV: the same columns, with English keys, in every audit and every language,
+    so that tags can be compared across audits. Each row carries its container, version and source, taken from the
+    first row of `sources` with the same platform. UTF-8 with a BOM, so that spreadsheet tools read the accents."""
+    import csv
+    by_platform = {}
+    for s in spec.get("sources") or []:
+        by_platform.setdefault(s.get("platform"), s)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(CSV_KEYS)
+        for t in spec.get("tags") or []:
+            src = by_platform.get(t.get("platform"), {})
+            row = {"container": src.get("container", ""), "version": src.get("version", ""), "source": src.get("source", "")}
+            row.update({k: t.get(k, "") for k in COLUMN_KEYS + EXTRA_KEYS})
+            w.writerow([str(row[k] if row[k] is not None else "").replace("\r\n", "\n") for k in CSV_KEYS])
+    return len(spec.get("tags") or [])
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        print("Usage: python build_audit_xlsx.py spec.json output.xlsx")
+    args = sys.argv[1:]
+    csv_path = None
+    if "--csv" in args:
+        i = args.index("--csv")
+        csv_path = args[i + 1] if i + 1 < len(args) else None
+        args = args[:i] + args[i + 2:]
+    if len(args) != 2 or ("--csv" in sys.argv and not csv_path):
+        print("Usage: python build_audit_xlsx.py spec.json output.xlsx [--csv tags.csv]")
         sys.exit(1)
-    with open(sys.argv[1], "r", encoding="utf-8") as f:
+    with open(args[0], "r", encoding="utf-8") as f:
         _spec = json.load(f)
     try:
-        build_workbook(_spec, sys.argv[2])
+        build_workbook(_spec, args[1])
     except ValueError as e:
         sys.exit(str(e))
-    print("OK -> %s  (now run recalc.py on this file)" % sys.argv[2])
+    print("OK -> %s  (now run recalc.py on this file)" % args[1])
+    if csv_path:
+        print("CSV -> %s  (%d tags, normalised columns)" % (csv_path, write_tags_csv(_spec, csv_path)))

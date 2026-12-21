@@ -983,6 +983,30 @@ class TestMergeViews(unittest.TestCase):
         next(t for t in c["tags"] if str(t["id"]) == str(tid))["consent_native"] = ["ad_storage"]
         self.assertEqual(merge_views.merge(c, e)["merge_report"]["consent_mismatch"], [])
 
+    def test_tags_csv_is_normalised(self):
+        """Issue #17: the Tags table as CSV, with English keys whatever the workbook language, and the container,
+        version and source of each tag's platform."""
+        import csv as csvmod
+        spec = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
+        fr = copy.deepcopy(spec)
+        fr["lang"] = "fr"
+        fr["tags"][0]["notes"] = "Ligne 1\r\nligne 2, avec « accents »"
+        with tempfile.TemporaryDirectory() as tmp:
+            n = build_audit_xlsx.write_tags_csv(fr, os.path.join(tmp, "t.csv"))
+            with open(os.path.join(tmp, "t.csv"), encoding="utf-8-sig", newline="") as f:
+                rows = list(csvmod.DictReader(f))
+            proc = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_audit_xlsx.py"),
+                                   os.path.join(ROOT, "references", "example_spec.json"), os.path.join(tmp, "a.xlsx"),
+                                   "--csv", os.path.join(tmp, "c.csv")], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "c.csv")))
+        self.assertEqual(n, len(spec["tags"]))
+        self.assertEqual(list(rows[0].keys()), build_audit_xlsx.CSV_KEYS)
+        self.assertEqual((rows[0]["container"], rows[0]["version"], rows[0]["platform"]), ("GTM-XXXXXXX", "34", "GTM"))
+        self.assertEqual(rows[0]["notes"], "Ligne 1\nligne 2, avec « accents »")
+        mtm = [r for r in rows if r["platform"] == "MTM"][0]
+        self.assertEqual(mtm["source"], [s for s in spec["sources"] if s["platform"] == "MTM"][0]["source"])
+
     def test_compare_specs_drafts_what_changes(self):
         """Issue #21: a delivered audit updated in place lists what changes (findings, verdicts, tag statuses)."""
         old = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
