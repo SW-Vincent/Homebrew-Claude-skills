@@ -197,3 +197,6 @@ its folder name here.
     verdicts and tag statuses changed). Unit test.
 52. The Tags table as a normalised CSV (issue #17): `build_audit_xlsx.py --csv` writes the same English columns in
     every audit and language, with each tag's container, version and source. Unit test.
+53. Each finding says what it rests on (G13): `basis` names the section applied (file and exact heading, checked),
+    `--stamp` writes the skill version and a fingerprint per rule, `--recheck` lists the findings whose rule has
+    changed or disappeared since, blind to a reflow. Unit test; scenario `consent-effects` (criterion 6).

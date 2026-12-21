@@ -418,37 +418,73 @@
     {
       "title": "1. To fix: GTM tag 8 (Pinterest checkout) sends the order total as text",
       "highlight": true,
-      "text": "The value comes from the data layer key order.total_display, the total formatted for display (\"49,90 €\": decimal comma, currency sign). Pinterest expects a number in value and the currency in its own field: the conversion is counted without revenue, and campaign reports show no return. Fix: push the numeric total (order.total = 49.90) and the currency (EUR), and map them to value and currency."
+      "text": "The value comes from the data layer key order.total_display, the total formatted for display (\"49,90 €\": decimal comma, currency sign). Pinterest expects a number in value and the currency in its own field: the conversion is counted without revenue, and campaign reports show no return. Fix: push the numeric total (order.total = 49.90) and the currency (EUR), and map them to value and currency.",
+      "basis": [
+        {
+          "rule": "references/families.md > Settings left from testing, purchases that cannot be counted right"
+        }
+      ]
     },
     {
       "title": "2. To fix: the Matomo page view is sent twice",
       "highlight": true,
-      "text": "GTM tag 9 (Custom HTML) and MTM tag 202 both send a page view to the analytics.example.org server, site 1. Only one of the two implementations should remain. Note that only the MTM tag is subject to requireConsent: GTM tag 9 has no consent condition."
+      "text": "GTM tag 9 (Custom HTML) and MTM tag 202 both send a page view to the analytics.example.org server, site 1. Only one of the two implementations should remain. Note that only the MTM tag is subject to requireConsent: GTM tag 9 has no consent condition.",
+      "basis": [
+        {
+          "rule": "SKILL.md > 3. Scattered tags and duplicates"
+        }
+      ]
     },
     {
       "title": "3. To fix: GTM tag 12 (TikTok InitiateCheckout) fires on clicks, not when the checkout starts",
       "highlight": true,
-      "text": "The trigger is a link click whose URL contains /checkout. The header cart icon, the mini-cart button and the cart page button all link there: one visit can send several InitiateCheckout events, and a visitor who reaches the checkout without such a click (a redirect after login) sends none. Fix: fire the tag on the begin_checkout event the site already pushes on the checkout page."
+      "text": "The trigger is a link click whose URL contains /checkout. The header cart icon, the mini-cart button and the cart page button all link there: one visit can send several InitiateCheckout events, and a visitor who reaches the checkout without such a click (a redirect after login) sends none. Fix: fire the tag on the begin_checkout event the site already pushes on the checkout page.",
+      "basis": [
+        {
+          "rule": "SKILL.md > Step 4. Trigger, blocker, scope, status"
+        }
+      ]
     },
     {
       "title": "4. To watch: Leftover tags to clean up",
       "highlight": false,
-      "text": "GTM 14 (Hotjar, paused), MTM 206 (campaign ended on 2025-12-31) and Tag Commander 140 (defined but never launched) no longer have any effect but weigh down the containers."
+      "text": "GTM 14 (Hotjar, paused), MTM 206 (campaign ended on 2025-12-31) and Tag Commander 140 (defined but never launched) no longer have any effect but weigh down the containers.",
+      "basis": [
+        {
+          "rule": "SKILL.md > 3. Scattered tags and duplicates"
+        }
+      ]
     },
     {
       "title": "5. To watch: Tag Commander: scopes to read with care",
       "highlight": false,
-      "text": "The compiled code puts the scope in front of each tag. When it takes the form expr||(tag), the tag runs if expr is FALSE: tags 122 and 123 are read here the right way round (De Morgan). To be confirmed in the Tag Commander debug mode."
+      "text": "The compiled code puts the scope in front of each tag. When it takes the form expr||(tag), the tag runs if expr is FALSE: tags 122 and 123 are read here the right way round (De Morgan). To be confirmed in the Tag Commander debug mode.",
+      "basis": [
+        {
+          "rule": "references/tag_commander.md > The two polarities (reading trap)"
+        }
+      ]
     },
     {
       "title": "6. To confirm: GTM tag 11 (Criteo) reads the product ID in the page",
       "highlight": false,
-      "text": "The item of the viewItem event is the text of the DOM element .product-sku. On product templates without that element (bundles, gift cards) the ID is empty and Criteo receives a product view it cannot match to the catalogue. To confirm on one page of each template; the stable fix is a product ID pushed to the data layer."
+      "text": "The item of the viewItem event is the text of the DOM element .product-sku. On product templates without that element (bundles, gift cards) the ID is empty and Criteo receives a product view it cannot match to the catalogue. To confirm on one page of each template; the stable fix is a product ID pushed to the data layer.",
+      "basis": [
+        {
+          "rule": "SKILL.md > Step 7. Method: evidence and verdicts"
+        }
+      ]
     },
     {
       "title": "7. To confirm: Server-side tagging: the GA4 hits go through data.example-shop.com",
       "highlight": false,
-      "text": "Google tag 5 declares server_container_url, so its hits and those of GA4 event 6 are sent to a first-party server container. The Server-side sheet lists what leaves the browser. What the server then forwards and under which consent rules is not visible from the web container*: ask for the server container export or its preview."
+      "text": "Google tag 5 declares server_container_url, so its hits and those of GA4 event 6 are sent to a first-party server container. The Server-side sheet lists what leaves the browser. What the server then forwards and under which consent rules is not visible from the web container*: ask for the server container export or its preview.",
+      "basis": [
+        {
+          "rule": "references/server_side_user_data_consent_apis.md > 2. Server-side tagging",
+          "script": "Server"
+        }
+      ]
     }
   ],
   "server_side": [

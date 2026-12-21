@@ -1007,6 +1007,49 @@ class TestMergeViews(unittest.TestCase):
         mtm = [r for r in rows if r["platform"] == "MTM"][0]
         self.assertEqual(mtm["source"], [s for s in spec["sources"] if s["platform"] == "MTM"][0]["source"])
 
+    def test_finding_basis_is_checked_stamped_and_rechecked(self):
+        """G13: each finding names the rule it applies (file > exact heading); --stamp writes the skill version and a
+        fingerprint per rule; --recheck lists the rules whose section changed or disappeared, not a mere reflow."""
+        import shutil
+        spec = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
+        sections = build_audit_xlsx.skill_sections()
+        self.assertTrue(all(b["rule"] in sections for f in spec["findings"] for b in f["basis"]))
+        self.assertIn('references/families.md > 3. Scattered tags and duplicates > Rarer forms', sections)
+        bad = copy.deepcopy(spec)
+        bad["findings"][0]["basis"] = [{"rule": "references/families.md > Several ID of one vendor"}]
+        with self.assertRaises(ValueError) as e:
+            build_audit_xlsx.validate_spec(bad, build_audit_xlsx.LABELS["en"])
+        self.assertIn("closest: references/families.md > Several IDs of one vendor", str(e.exception))
+        stamped = copy.deepcopy(spec)
+        n = build_audit_xlsx.stamp_spec(stamped)
+        self.assertEqual(n, sum(len(f["basis"]) for f in spec["findings"]))
+        self.assertEqual(stamped["skill_version"], read(os.path.join(ROOT, "VERSION")).strip())
+        self.assertEqual(build_audit_xlsx.recheck_spec(stamped), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = os.path.join(tmp, "skill")
+            shutil.copytree(ROOT, skill, ignore=shutil.ignore_patterns("examples", "__pycache__"))
+            fam = os.path.join(skill, "references", "families.md")
+            text = read(fam)
+            text = text.replace("`ANOMALY` when the container proves it, \"to confirm\" when the value comes from the page.",
+                                "`ANOMALY` when the container proves it.")
+            Path(fam).write_text(text, encoding="utf-8")
+            tc = os.path.join(skill, "references", "tag_commander.md")
+            Path(tc).write_text(read(tc).replace("### The two polarities (reading trap)", "### Polarities"), encoding="utf-8")
+            sk = os.path.join(skill, "SKILL.md")
+            Path(sk).write_text(read(sk).replace("### 3. Scattered tags and duplicates\n", "### 3. Scattered tags and duplicates  \n", 1)
+                                .replace("\n## Step 4.", "\n\n## Step 4.", 1), encoding="utf-8")   # whitespace only
+            rows = build_audit_xlsx.recheck_spec(stamped, skill)
+            self.assertEqual(sorted((r[0], r[3]) for r in rows), [(1, "changed"), (5, "missing")])
+            path = os.path.join(tmp, "spec.json")
+            Path(path).write_text(json.dumps(spec), encoding="utf-8")
+            script = os.path.join(ROOT, "scripts", "build_audit_xlsx.py")
+            proc = subprocess.run([sys.executable, script, path, os.path.join(tmp, "a.xlsx"), "--stamp"],
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(all(b.get("fingerprint") for f in json.loads(read(path))["findings"] for b in f["basis"]))
+            proc = subprocess.run([sys.executable, script, "--recheck", path], capture_output=True, text=True)
+            self.assertIn("every rule unchanged", proc.stdout)
+
     def test_compare_specs_drafts_what_changes(self):
         """Issue #21: a delivered audit updated in place lists what changes (findings, verdicts, tag statuses)."""
         old = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
