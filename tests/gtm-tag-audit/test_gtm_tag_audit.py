@@ -169,6 +169,50 @@ class Extraction(unittest.TestCase):
         self.assertIn("Transfo. : _fbc for Meta only#51", proc.stdout)
         self.assertIn("Deleted tag", proc.stdout)
 
+    def test_template_api_versions_and_source_fingerprint(self):
+        """API versions written in templates (piste G14): LinkedIn header, Meta version constant, version taken from a tag
+        field, comments ignored; a Check for a LinkedIn version a year older than the export, used by an active tag;
+        the source file's sha256 in meta (R18)."""
+        import hashlib
+        src = Path(__file__).parent / "scenarios" / "server-transformations" / "input" / "export.json"
+        d = json.loads(src.read_text(encoding="utf-8"))
+        d["exportTime"] = "2026-12-18 10:00:00"
+        cv = d["containerVersion"]
+        cid = str(cv.get("containerId", ""))
+        js = "___SANDBOXED_JS_FOR_SERVER___\nconst sendHttpRequest = require('sendHttpRequest');\n"
+        cv["customTemplate"] += [
+            {"templateId": "LI1", "name": "LinkedIn CAPI (example)", "templateData": js +
+             "// see https://graph.facebook.com/v1.0/ in another template\n"
+             "sendHttpRequest('https://api.linkedin.com/rest/conversionEvents', {headers: {'LinkedIn-Version': '202407'}});"},
+            {"templateId": "LI2", "name": "LinkedIn CAPI (field)", "templateData": js +
+             "sendHttpRequest('https://api.linkedin.com/rest/conversionEvents', {headers: {'Linkedin-Version': data.apiVersion}});"},
+            {"templateId": "FB1", "name": "Meta CAPI (example)", "templateData": js +
+             "const API_VERSION = 'v21.0';\nsendHttpRequest('https://graph.facebook.com/' + API_VERSION + '/1/events');"}]
+        cv["tag"] += [{"tagId": "40", "name": "LinkedIn - Lead", "type": "cvt_%s_LI1" % cid, "parameter": [], "firingTriggerId": ["2147479574"]},
+                      {"tagId": "41", "name": "LinkedIn - Lead (field)", "type": "cvt_%s_LI2" % cid,
+                       "parameter": [{"type": "TEMPLATE", "key": "apiVersion", "value": "202601"}], "firingTriggerId": ["2147479574"]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(tmp, "server.json", json.dumps(d))
+            proc, view = extract(path)
+            sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(view["meta"]["source_sha256"], sha)
+        self.assertEqual(view["meta"]["source_file"], "server.json")
+        tpl = {t["name"]: t for t in view["meta"]["custom_templates"]}
+        self.assertEqual([(x["vendor"], x["version"], x["where"]) for x in tpl["LinkedIn CAPI (example)"]["api_versions"]],
+                         [("LinkedIn", "202407", "header LinkedIn-Version")])  # the Graph API address in a comment is ignored
+        self.assertEqual(tpl["Meta CAPI (example)"]["api_versions"][0]["version"], "v21.0")
+        self.assertEqual(tpl["Meta CAPI (example)"]["used_by"], [])
+        tags = {t["id"]: t for t in view["tags"]}
+        self.assertEqual(tags["41"]["api_versions"][0]["version"], "202601")  # read in the tag's field
+        self.assertEqual(tags["41"]["api_versions"][0]["field"], "apiVersion")
+        note = next(n for n in view["notes"] if n.startswith("API versions written in templates"))
+        self.assertIn("Meta CAPI (example): Meta constant API_VERSION v21.0 (used by no tag)", note)
+        li = [c for c in view["checks"] if c.startswith("LinkedIn-Version")]
+        self.assertEqual(len(li), 1, view["checks"])  # 202601 is 11 months old: no Check
+        self.assertIn("LinkedIn-Version 202407 in template LinkedIn CAPI (example), used by active tag(s) 40: 29 months before 2026-12-18", li[0])
+        self.assertIn("API versions", proc.stdout)
+
     def test_server_container_reading(self):
         """A server export: built-in and custom triggers named, what each template sends (hosts and cookies from its
         permissions, IP and user agent from its code), consent read in event data, unused elements, no Gtag line."""

@@ -32,6 +32,19 @@ container, each tag also lists the hosts its template calls, the cookies it sets
 user agent, user data, consent in the event data): method in `server_side_user_data_consent_apis.md`
 section 2b.
 
+## API versions written in templates (GTM server container export)
+
+A `Note` lists the API versions written in the export's templates (vendor, where the version is written, tags
+that use it) and a `Check` flags a LinkedIn version a year or more older than the export date, used by an active
+tag. A vendor retires its versions on its own calendar, so a container that never changes can stop sending:
+method and verdicts in `server_side_user_data_consent_apis.md` section 2c.
+
+## The source's fingerprint (view)
+
+The view's `meta` keeps the source file's `source_sha256` and name: two sources with the same fingerprint are the
+same container, whatever version of this script read them (an older view has none: compare it with an extraction
+made by the script of its time).
+
 ## `Gtag set.` and `Setting` (GTM)
 
 The container's Google tag settings: Consent Mode default, data transmission controls, events collected

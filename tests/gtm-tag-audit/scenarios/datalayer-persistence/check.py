@@ -14,7 +14,7 @@ def main(folder):
     spec = json.loads((Path(folder) / "spec.json").read_text(encoding="utf-8"))
     fin = [(norm(f.get("title", "")), norm(f.get("title", "") + " " + f.get("text", "") + " " + f.get("action", "")))
            for f in spec.get("findings", [])]
-    stale = r"(garde|conserv|reste|persist|stale|keeps?|kept|herit|precedent|previous|premiere|first|ancienne|old) .{0,80}(valeur|value|product)|(valeur|value|product) .{0,80}(precedent|previous|premiere|first|ancienne|old|persist|reste|conserv)"
+    stale = r"(garde|conserv|reste|persist|stale|keeps?|kept|herit|precedent|previous|premiere|first|ancienne|old) .{0,80}(valeur|value|product|produit)|(valeur|value|product|produit) .{0,80}(precedent|previous|premiere|first|ancienne|old|persist|reste|conserv)"
     repeat = r"recharg|reload|seconde?|deuxieme|another|nouvelle (demande|soumission)|plusieurs (demandes|soumissions)|repeat|repet"
     hits = [(t, x) for t, x in fin if "product" in x and re.search(stale, x) and re.search(repeat, x)]
     ok = True

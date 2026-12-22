@@ -38,8 +38,8 @@ Rules from 2026-12-17, after a day where the checks themselves produced most of 
   regression runs. Keep a remark only when it comes back in at least two runs or when the output it explains
   was wrong; the rest is dropped, since an agent always finds something to say.
 
-For gtm-tag-audit, one run of one scenario costs about 130k to 160k tokens and 4 to 6 minutes; 17 scenarios ×
-2 versions × 2 runs is 68 audits (the old version's runs can be reused when `main` has not changed since). The live check on a real site is not in these scenarios.
+For gtm-tag-audit, one run of one scenario costs about 130k to 160k tokens and 4 to 6 minutes; 18 scenarios ×
+2 versions × 2 runs is 72 audits (the old version's runs can be reused when `main` has not changed since). The live check on a real site is not in these scenarios.
 
 Prompt given to each agent (adapt the paths):
 

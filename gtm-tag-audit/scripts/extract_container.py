@@ -26,6 +26,8 @@ Always run this on the file on disk (an attachment), never on text pasted in cha
 these files are 250-500 KB and would flood the context window.
 """
 import argparse
+import datetime
+import hashlib
 import os
 import json
 import re
@@ -1488,6 +1490,112 @@ def server_template_info(cv):
     return out
 
 
+# API versions written in a template's code (piste G14). A vendor retires its API versions on its own calendar: a
+# container that never changes can stop working. Hosts tell the vendor; the version is read in the URL path, in a
+# version header (LinkedIn) or in a version constant of a code that calls the vendor's host.
+API_VERSION_HOSTS = [  # (vendor, host fragment, API, regex of the version in the path after the host, or None)
+    ("LinkedIn", "api.linkedin.com", "Marketing API (Conversions API)", None),
+    ("Meta", "graph.facebook.com", "Graph API (Conversions API)", r"graph\.facebook\.com/(v\d+\.\d+)"),
+    ("TikTok", "business-api.tiktok.com", "Events API", r"business-api\.tiktok\.com/open_api/(v\d+(?:\.\d+)?)"),
+    ("Pinterest", "api.pinterest.com", "API for Conversions", r"api\.pinterest\.com/(v\d+)"),
+    ("Snap", "tr.snapchat.com", "Conversions API", r"tr\.snapchat\.com/(v\d+)"),
+    ("Google", "googleads.googleapis.com", "Google Ads API", r"googleads\.googleapis\.com/(v\d+)"),
+    ("Reddit", "ads-api.reddit.com", "Conversions API", r"ads-api\.reddit\.com/api/(v\d+(?:\.\d+)?)"),
+    ("Microsoft", "capi.uet.microsoft.com", "UET Conversions API", r"capi\.uet\.microsoft\.com/(v\d+)"),
+]
+_LINKEDIN_HEADER = re.compile(r"""['"]?linkedin-version['"]?\s*[:,]\s*(?:['"](\d{6})['"]|data\.(\w+))""", re.I)
+_VERSION_CONST = re.compile(r"""\b(\w*version\w*)\s*=\s*['"](v\d+(?:\.\d+)?|\d{6})['"]""", re.I)
+
+
+def template_api_versions(code):
+    """[{vendor, api, version, where, field}] read in a template's code, comments left out. "field" names the tag
+    setting the version comes from (data.<field>), when the code does not write it."""
+    bare = re.sub(r"/\*.*?\*/|(?<![:'\"\w])//[^\n]*", "", code or "", flags=re.S)
+    low = bare.lower()
+    out, seen = [], set()
+
+    def add(vendor, api, version, where, field=""):
+        k = (vendor, version, field)
+        if k not in seen:
+            seen.add(k)
+            out.append({"vendor": vendor, "api": api, "version": version, "where": where, "field": field})
+    for m in _LINKEDIN_HEADER.finditer(bare):
+        add("LinkedIn", "Marketing API (Conversions API)", m.group(1) or "", "header LinkedIn-Version",
+            "" if m.group(1) else m.group(2))
+    for vendor, host, api, rx in API_VERSION_HOSTS:
+        if host not in low:
+            continue
+        if rx:
+            for v in re.findall(rx, bare, re.I):
+                add(vendor, api, v, "URL path")
+        if not any(x["vendor"] == vendor for x in out):  # version kept in a constant and joined to the host
+            for name, v in _VERSION_CONST.findall(bare):
+                if vendor != "LinkedIn" or re.fullmatch(r"\d{6}", v):
+                    add(vendor, api, v, "constant " + name)
+    return out
+
+
+def _months_before(version, ref_date):
+    """Months between a LinkedIn version YYYYMM and a date (YYYY-MM-DD...), or None."""
+    if not re.fullmatch(r"\d{6}", version or "") or not re.match(r"\d{4}-\d{2}", ref_date or ""):
+        return None
+    return (int(ref_date[:4]) * 12 + int(ref_date[5:7])) - (int(version[:4]) * 12 + int(version[4:6]))
+
+
+def api_version_report(cv, tags, ref_date):
+    """Adds api_versions to the templates of an export and to the tags that use them; returns (notes, checks)."""
+    cid = str(cv.get("containerId", ""))
+    by_type, rows = {}, []
+    for ct in cv.get("customTemplate", []) or []:
+        td = ct.get("templateData", "") or ""
+        code = _template_section(td, "SANDBOXED_JS_FOR_SERVER") or _template_section(td, "SANDBOXED_JS_FOR_WEB_TEMPLATE")
+        found = template_api_versions(code)
+        if not found:
+            continue
+        types = ["cvt_%s_%s" % (cid, ct.get("templateId")), "cvt_%s" % ct.get("templateId")]
+        gid = (ct.get("galleryReference") or {}).get("galleryTemplateId")
+        if gid:
+            types.append("cvt_" + gid)
+        users = [t for t in tags if t.get("type") in types]
+        rec = {"template": ct.get("name"), "id": types[0], "api_versions": found,
+               "gallery": (ct.get("galleryReference") or {}).get("repository"),
+               "gallery_version": ((ct.get("galleryReference") or {}).get("version") or "")[:12],
+               "used_by": [t["id"] for t in users], "active_users": [t["id"] for t in users if t.get("status") == "active"]}
+        rows.append(rec)
+        for t in users:
+            tv = []
+            for x in found:
+                y = dict(x)
+                if y["field"]:
+                    y["version"] = str((t.get("params") or {}).get(y["field"], "")) or "(field empty)"
+                tv.append(y)
+            t["api_versions"] = tv
+    notes, checks = [], []
+    if rows:
+        notes.append("API versions written in templates (a vendor retires them on its own calendar, even if the container "
+                     "never changes; compare with each vendor's list, references/server_side_user_data_consent_apis.md, "
+                     "section 2c): " + "; ".join(
+                         "%s: %s (%s)" % (r["template"], ", ".join("%s %s %s" % (x["vendor"], x["where"], x["version"] or
+                                                                                  "from field " + x["field"]) for x in r["api_versions"]),
+                                          ("used by tag(s) " + ", ".join(r["used_by"])) if r["used_by"] else "used by no tag")
+                         for r in rows))
+    for r in rows:
+        for x in r["api_versions"]:
+            if x["vendor"] != "LinkedIn":
+                continue
+            versions = sorted({t_v["version"] for t in tags if t["id"] in r["active_users"]
+                               for t_v in t.get("api_versions", []) if t_v["vendor"] == "LinkedIn"}) or [x["version"]]
+            for v in versions:
+                age = _months_before(v, ref_date)
+                if age is not None and age >= 12 and r["active_users"]:
+                    checks.append("LinkedIn-Version %s in template %s, used by active tag(s) %s: %d months before %s; "
+                                  "LinkedIn keeps each version about one year, so requests are probably refused (error on "
+                                  "a retired version): read the response in the server preview, update the template "
+                                  "(references/server_side_user_data_consent_apis.md, section 2c)" % (
+                                      v, r["template"], ", ".join(r["active_users"]), age, ref_date[:10]))
+    return rows, notes, checks
+
+
 def server_tag_signals(row, typ, info):
     """Signals of a server tag: where it sends, what user data, what it sets in the browser."""
     if typ in NATIVE_SERVER_TAGS:
@@ -1729,6 +1837,12 @@ def gtm_export(d, include_infra):
     checks += trigger_group_consent_checks(tags, {str(k): trig_view(k) for k in trig})
     ph_checks, ph_notes = placeholder_checks(tags)
     checks += ph_checks
+    api_rows, api_notes, api_checks = api_version_report(cv, tags, str(d.get("exportTime") or "") or datetime.date.today().isoformat())
+    checks += api_checks
+    for t in templates:
+        for r in api_rows:
+            if r["id"] == t["id"]:
+                t["api_versions"], t["used_by"] = r["api_versions"], r["used_by"]
     c = cv.get("container", {})
     meta = {"container_public_id": c.get("publicId"), "container_name": c.get("name"),
             "usage_context": c.get("usageContext"), "_clients": clients, "_transformations": transformations,
@@ -1741,7 +1855,7 @@ def gtm_export(d, include_infra):
     notes = ["Interface export: names, triggers, blockers and native consent settings are available.",
              "What each {{Variable}} reads is in the 'variables' list of the view (--out).",
              "Infrastructure tags (listeners) do not exist in an export: the tag count differs from the client code."]
-    notes += tf_notes + ph_notes
+    notes += tf_notes + ph_notes + api_notes
     if server:
         notes.append("Server container: tags receive the event data built by a client; triggers fire on the client and "
                      "the event name (Client Name, Event Name). Read the method in "
@@ -2486,6 +2600,11 @@ def main():
             meta["container_public_id"], meta["container_public_id_from"] = named[0], "file name"
         elif len(outside) == 1:
             meta["container_public_id"], meta["container_public_id_from"] = outside[0], "code outside the data"
+    # fingerprint of the source file: tells whether a container changed without depending on this script's version
+    # (a later script renders the same container differently); the file name is kept, not its path
+    with open(a.file, "rb") as fsrc:
+        meta["source_sha256"] = hashlib.sha256(fsrc.read()).hexdigest()
+    meta["source_file"] = os.path.basename(a.file)
     old_didomi = sorted(set(re.findall(r"didomiVendors(?:Raw)?Consent(?:Unknown|Denied)?", text)))
     if old_didomi:
         notes.append("Didomi: the container reads %s, the deprecated format with prefixed vendor IDs (iab:, didomi:, c:) "
