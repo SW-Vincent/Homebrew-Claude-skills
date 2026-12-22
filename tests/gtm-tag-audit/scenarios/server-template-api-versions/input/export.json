@@ -1,0 +1,262 @@
+{
+ "exportFormatVersion": 2,
+ "exportTime": "2026-12-15 10:00:00",
+ "containerVersion": {
+  "path": "accounts/0000000000/containers/0000000/versions/12",
+  "accountId": "0000000000",
+  "containerId": "0000000",
+  "containerVersionId": "12",
+  "name": "Conversions APIs",
+  "container": {
+   "publicId": "GTM-XXXXXXX",
+   "name": "example-shop.com (server)",
+   "usageContext": [
+    "SERVER"
+   ]
+  },
+  "client": [
+   {
+    "clientId": "1",
+    "name": "GA4",
+    "type": "gaaw_client",
+    "parameter": [
+     {
+      "type": "BOOLEAN",
+      "key": "activateDefaultPaths",
+      "value": "true"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "cookieManagement",
+      "value": "js"
+     }
+    ]
+   }
+  ],
+  "builtInVariable": [
+   {
+    "type": "EVENT_NAME",
+    "name": "Event Name"
+   },
+   {
+    "type": "CLIENT_NAME",
+    "name": "Client Name"
+   }
+  ],
+  "variable": [
+   {
+    "variableId": "20",
+    "name": "Const - LinkedIn token",
+    "type": "c",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "value",
+      "value": "[secret masked: 120 chars]"
+     }
+    ]
+   },
+   {
+    "variableId": "21",
+    "name": "Const - Meta token",
+    "type": "c",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "value",
+      "value": "[secret masked: 180 chars]"
+     }
+    ]
+   },
+   {
+    "variableId": "22",
+    "name": "Const - TikTok token",
+    "type": "c",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "value",
+      "value": "[secret masked: 40 chars]"
+     }
+    ]
+   }
+  ],
+  "trigger": [
+   {
+    "triggerId": "10",
+    "name": "GA4 - page_view",
+    "type": "ALWAYS",
+    "filter": [
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Client Name}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "GA4"
+       }
+      ]
+     },
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Event Name}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "page_view"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "triggerId": "11",
+    "name": "GA4 - generate_lead",
+    "type": "ALWAYS",
+    "filter": [
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Client Name}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "GA4"
+       }
+      ]
+     },
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{Event Name}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "generate_lead"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "tag": [
+   {
+    "tagId": "30",
+    "name": "LinkedIn CAPI - lead",
+    "type": "cvt_0000000_LI1",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "conversionId",
+      "value": "12345678"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "accessToken",
+      "value": "{{Const - LinkedIn token}}"
+     }
+    ],
+    "firingTriggerId": [
+     "11"
+    ]
+   },
+   {
+    "tagId": "31",
+    "name": "Meta CAPI - lead and page view",
+    "type": "cvt_0000000_FB1",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "pixelId",
+      "value": "000000000000000"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "accessToken",
+      "value": "{{Const - Meta token}}"
+     }
+    ],
+    "firingTriggerId": [
+     "10",
+     "11"
+    ]
+   },
+   {
+    "tagId": "32",
+    "name": "TikTok Events API - lead",
+    "type": "cvt_0000000_TT1",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "pixelCode",
+      "value": "CEXAMPLE000000000000"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "accessToken",
+      "value": "{{Const - TikTok token}}"
+     }
+    ],
+    "firingTriggerId": [
+     "11"
+    ]
+   },
+   {
+    "tagId": "33",
+    "name": "LinkedIn CAPI - old lead (paused)",
+    "type": "cvt_0000000_LI2",
+    "parameter": [
+     {
+      "type": "TEMPLATE",
+      "key": "accessToken",
+      "value": "{{Const - LinkedIn token}}"
+     }
+    ],
+    "firingTriggerId": [
+     "11"
+    ],
+    "paused": true
+   }
+  ],
+  "customTemplate": [
+   {
+    "templateId": "LI1",
+    "name": "LinkedIn Conversions API",
+    "templateData": "___INFO___\n{\"displayName\": \"LinkedIn Conversions API\", \"type\": \"TAG\"}\n___SANDBOXED_JS_FOR_SERVER___\nconst sendHttpRequest = require('sendHttpRequest');\nconst getEventData = require('getEventData');\nconst JSON = require('JSON');\n\n// LinkedIn Conversions API: https://learn.microsoft.com/linkedin/marketing/integrations/ads-reporting/conversions-api\nconst email = getEventData('user_data.sha256_email_address');\nconst body = {conversion: 'urn:lla:llaPartnerConversion:' + data.conversionId, conversionHappenedAt: getEventData('timestamp'),\n  user: {userIds: [{idType: 'SHA256_EMAIL', idValue: email}]}};\nsendHttpRequest('https://api.linkedin.com/rest/conversionEvents', (statusCode) => {\n  if (statusCode >= 200 && statusCode < 300) { data.gtmOnSuccess(); } else { data.gtmOnFailure(); }\n}, {method: 'POST', headers: {'Content-Type': 'application/json', 'LinkedIn-Version': '202409',\n  'X-Restli-Protocol-Version': '2.0.0', 'Authorization': 'Bearer ' + data.accessToken}}, JSON.stringify(body));\n\n___SERVER_PERMISSIONS___\n[{\"instance\": {\"key\": {\"publicId\": \"send_http\"}, \"param\": [{\"key\": \"allowedUrls\", \"value\": {\"type\": 1, \"string\": \"specific\"}}, {\"key\": \"urls\", \"value\": {\"type\": 2, \"listItem\": [{\"type\": 1, \"string\": \"https://api.linkedin.com/\"}]}}]}}]"
+   },
+   {
+    "templateId": "LI2",
+    "name": "LinkedIn CAPI (old)",
+    "templateData": "___INFO___\n{\"displayName\": \"LinkedIn CAPI (old)\", \"type\": \"TAG\"}\n___SANDBOXED_JS_FOR_SERVER___\nconst sendHttpRequest = require('sendHttpRequest');\nconst getEventData = require('getEventData');\nconst JSON = require('JSON');\n\nconst linkedin_api_version = '202301';\nsendHttpRequest('https://api.linkedin.com/rest/conversionEvents', () => data.gtmOnSuccess(),\n  {method: 'POST', headers: {'LinkedIn-Version': linkedin_api_version, 'Authorization': 'Bearer ' + data.accessToken}}, '{}');\n\n___SERVER_PERMISSIONS___\n[{\"instance\": {\"key\": {\"publicId\": \"send_http\"}, \"param\": [{\"key\": \"allowedUrls\", \"value\": {\"type\": 1, \"string\": \"specific\"}}, {\"key\": \"urls\", \"value\": {\"type\": 2, \"listItem\": [{\"type\": 1, \"string\": \"https://api.linkedin.com/\"}]}}]}}]"
+   },
+   {
+    "templateId": "FB1",
+    "name": "Meta Conversions API",
+    "templateData": "___INFO___\n{\"displayName\": \"Meta Conversions API\", \"type\": \"TAG\"}\n___SANDBOXED_JS_FOR_SERVER___\nconst sendHttpRequest = require('sendHttpRequest');\nconst getEventData = require('getEventData');\nconst JSON = require('JSON');\n\nconst API_VERSION = 'v21.0';\nconst event = {event_name: getEventData('event_name') === 'generate_lead' ? 'Lead' : 'PageView', event_time: getEventData('timestamp'),\n  user_data: {client_ip_address: getEventData('ip_override'), client_user_agent: getEventData('user_agent')}};\nsendHttpRequest('https://graph.facebook.com/' + API_VERSION + '/' + data.pixelId + '/events?access_token=' + data.accessToken,\n  () => data.gtmOnSuccess(), {method: 'POST', headers: {'Content-Type': 'application/json'}}, JSON.stringify({data: [event]}));\n\n___SERVER_PERMISSIONS___\n[{\"instance\": {\"key\": {\"publicId\": \"send_http\"}, \"param\": [{\"key\": \"allowedUrls\", \"value\": {\"type\": 1, \"string\": \"specific\"}}, {\"key\": \"urls\", \"value\": {\"type\": 2, \"listItem\": [{\"type\": 1, \"string\": \"https://graph.facebook.com/\"}]}}]}}]"
+   },
+   {
+    "templateId": "TT1",
+    "name": "TikTok Events API",
+    "templateData": "___INFO___\n{\"displayName\": \"TikTok Events API\", \"type\": \"TAG\"}\n___SANDBOXED_JS_FOR_SERVER___\nconst sendHttpRequest = require('sendHttpRequest');\nconst getEventData = require('getEventData');\nconst JSON = require('JSON');\n\nsendHttpRequest('https://business-api.tiktok.com/open_api/v1.3/event/track/', () => data.gtmOnSuccess(),\n  {method: 'POST', headers: {'Access-Token': data.accessToken, 'Content-Type': 'application/json'}},\n  JSON.stringify({event_source: 'web', event_source_id: data.pixelCode, data: [{event: 'SubmitForm', event_time: getEventData('timestamp')}]}));\n\n___SERVER_PERMISSIONS___\n[{\"instance\": {\"key\": {\"publicId\": \"send_http\"}, \"param\": [{\"key\": \"allowedUrls\", \"value\": {\"type\": 1, \"string\": \"specific\"}}, {\"key\": \"urls\", \"value\": {\"type\": 2, \"listItem\": [{\"type\": 1, \"string\": \"https://business-api.tiktok.com/\"}]}}]}}]"
+   }
+  ]
+ }
+}

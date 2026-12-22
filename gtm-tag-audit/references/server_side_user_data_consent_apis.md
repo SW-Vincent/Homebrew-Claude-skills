@@ -135,6 +135,49 @@ available, read it as its own container, then confront the two. The script recog
   carries, is a finding to confirm in the server preview. What the server sends is server to server: read
   in the export, observed only in the server preview (section 3, "follow each piece of user data").
 
+## 2c. API versions written in a template
+
+A conversion API template (Meta, LinkedIn, TikTok, Pinterest, Snap...) calls a version of the vendor's API that
+is often written in its code. The vendor retires its versions on its own calendar: a container that never
+changes can stop sending, and nothing shows it outside the server preview (the vendor's response) or the
+vendor's own dashboard. Real case behind this section: a LinkedIn template sending a version LinkedIn had
+retired; every conversion was refused with an error saying the version does not exist.
+
+**What the script gives (exports).** A `Note` lists, per template, the vendor, where the version is written
+(URL path, `LinkedIn-Version` header, a version constant joined to the vendor's host) and the tags that use
+it; the view keeps them in `meta.custom_templates[].api_versions` and in each tag's `api_versions` (a version
+taken from a tag field is read in that tag's settings). A `Check` flags a LinkedIn version 12 months or more
+older than the export date in a template used by an active tag. The client code of a web container is not
+scanned.
+
+**Method.** For each version: (1) the vendor's current list, read at audit time, with its reading date in the
+finding; (2) which tags really call the API: a template can have modes that do not (a page-view mode that
+only sets a cookie); (3) whether the version is written in the code (only a template update changes it) or
+taken from a tag field.
+
+**Verdicts.**
+- Retired, in a template used by an active tag that calls the API: "to fix". The container and the vendor's
+  dated list prove it; "(observed)" when the error was seen in the server preview. Action: update the template
+  (or the field), then check the vendor's response in the server preview.
+- Retired, in a template used by no tag: a leftover, "to watch" (SKILL.md, family 3): remove it, or update it
+  before any tag uses it.
+- Supported, with a known retirement date: "to watch", with the date.
+- No public calendar found: "to confirm" (ask the vendor), inside the same finding.
+One finding for all the versions of a container, unless one of them is "to fix".
+
+**Vendor facts** (official pages read on 2026-12-21; read them again at audit time, dates move):
+- LinkedIn: a new Marketing API version every month (`YYYYMM`, sent in the `LinkedIn-Version` header), each
+  supported for at least one year; a call with a sunset version gets an error response (LinkedIn Marketing API
+  Versioning, learn.microsoft.com/linkedin/marketing/versioning; retirement dates in "Recent Marketing API
+  Changes", learn.microsoft.com/linkedin/marketing/integrations/recent-changes: 202510 on 2026-10-15, 202511 on
+  2026-11-16).
+- Meta: the Conversions API follows the Graph API schedule, each version supported for at least two years, an
+  exception that holds for the Conversions API only (Meta, Conversions API, "Using the API",
+  developers.facebook.com/docs/marketing-api/conversions-api/using-the-api). Expiry dates are in the Graph API
+  versions table (developers.facebook.com/docs/graph-api/changelog/versions), not in the Marketing API one.
+- TikTok Events API (`open_api/v1.3`), Pinterest (`v5`), Snap (`v3`): current on 2026-12-21, no retirement date
+  published; TikTok's calendar could not be read without a browser.
+
 ## 3. User-provided data (enhanced conversions, advanced matching)
 
 **Signatures**

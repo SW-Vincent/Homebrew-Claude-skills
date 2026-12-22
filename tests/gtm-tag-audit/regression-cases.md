@@ -200,3 +200,12 @@ its folder name here.
 53. Each finding says what it rests on (G13): `basis` names the section applied (file and exact heading, checked),
     `--stamp` writes the skill version and a fingerprint per rule, `--recheck` lists the findings whose rule has
     changed or disappeared since, blind to a reflow. Unit test; scenario `consent-effects` (criterion 6).
+54. API versions written in a server template are read and dated (G14): the script lists, per template, the
+    vendor, where the version is written and the tags that use it, and flags a LinkedIn version a year or more
+    older than the export used by an active tag; the finding compares each version with the vendor's dated list
+    (retired and used: "to fix"; used by no tag: leftover, "to watch"). Real case (2026-12-18): a LinkedIn
+    template kept a version LinkedIn had retired, every conversion was refused, seen only in the server
+    preview. Unit test; scenario `server-template-api-versions`.
+55. The view keeps the source file's fingerprint (`meta.source_sha256`, R18): two sources with the same
+    fingerprint are the same container whatever version of the script read them (a re-audit compared a fresh
+    extraction with a stored view and found differences that came from the script, 2026-12-21). Unit test.
