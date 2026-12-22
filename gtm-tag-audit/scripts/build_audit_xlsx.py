@@ -75,7 +75,11 @@ Spec schema (full example: references/example_spec.json)
   "consent_asterisk_note": str,       # optional legend text (default provided). Any consent value
                                       # ending with "*" displays the legend automatically.
   "findings": [ {"title": str, "text": str, "highlight": bool,     # ("constats" still accepted)
-                 "basis": [{"rule": str, "script": str}]} ],
+                 "basis": [{"rule": str, "script": str}], "id": str} ],
+                                      # id (optional, not shown): the finding's stable identifier, "f-" and six
+                                      # hex digits. --stamp gives one to each finding that has none; keep it when
+                                      # the audit is redone or findings are added, reordered or renumbered, so that
+                                      # notes and follow-ups written elsewhere still point to the same finding.
                                       # basis (optional, not shown in the workbook): what the finding rests
                                       # on in this skill. "rule": the file and the exact heading of the
                                       # section applied, "SKILL.md > Step 7. Method: evidence and verdicts"
@@ -345,10 +349,26 @@ def _basis_errors(spec, sections):
     return errors
 
 
+def finding_id(title, taken):
+    """A new stable id for a finding: from its title when first stamped, never recomputed afterwards."""
+    k = 0
+    while True:
+        fid = "f-" + hashlib.sha1(("%s|%d" % (" ".join(str(title).split()), k)).encode("utf-8")).hexdigest()[:6]
+        if fid not in taken:
+            return fid
+        k += 1
+
+
 def stamp_spec(spec, skill_dir=SKILL_DIR):
-    """Adds the skill version, and to each basis rule the fingerprint of its section. Returns the number stamped."""
+    """Adds the skill version, to each basis rule the fingerprint of its section, and an id to each finding that has
+    none (existing ids are kept). Returns the number of rules stamped."""
     sections = skill_sections(skill_dir)
     spec["skill_version"] = skill_version(skill_dir)
+    taken = {f.get("id") for f in _findings(spec) if f.get("id")}
+    for f in _findings(spec):
+        if not f.get("id"):
+            f["id"] = finding_id(f.get("title", ""), taken)
+            taken.add(f["id"])
     count = 0
     for f in _findings(spec):
         for b in f.get("basis") or []:
@@ -359,7 +379,7 @@ def stamp_spec(spec, skill_dir=SKILL_DIR):
 
 
 def recheck_spec(spec, skill_dir=SKILL_DIR):
-    """[(finding number, title, rule, state)] for each rule that changed, disappeared or was never stamped."""
+    """[(finding number, title, rule, state, id)] for each rule that changed, disappeared or was never stamped."""
     sections = skill_sections(skill_dir)
     out = []
     for n, f in enumerate(_findings(spec), start=1):
@@ -373,7 +393,7 @@ def recheck_spec(spec, skill_dir=SKILL_DIR):
                 state = "changed"
             else:
                 continue
-            out.append((n, f.get("title", ""), rule, state))
+            out.append((n, f.get("title", ""), rule, state, f.get("id") or ""))
     return out
 
 
@@ -429,9 +449,19 @@ def validate_spec(spec, L):
     for n, k in enumerate(spec.get("kpis", []), start=1):
         if not k.get("label"):
             errors.append("kpis #%d: 'label' is required" % n)
+    seen_ids = {}
     for n, f in enumerate(_findings(spec), start=1):
         if not f.get("title") or not f.get("text"):
             errors.append("findings #%d: 'title' and 'text' are required" % n)
+        fid = f.get("id")
+        if fid is not None:
+            if not isinstance(fid, str) or not fid.strip():
+                errors.append("findings #%d: 'id' must be a non-empty text" % n)
+            elif fid in seen_ids:
+                errors.append("findings #%d: id %r is already the id of finding #%d (an id is unique; give a new finding "
+                              "no id and let --stamp make one)" % (n, fid, seen_ids[fid]))
+            else:
+                seen_ids[fid] = n
     errors += _basis_errors(spec, skill_sections())
     if errors:
         raise ValueError("Invalid spec, nothing written:\n- " + "\n- ".join(errors))
@@ -868,6 +898,20 @@ def write_tags_csv(spec, path):
     return len(spec.get("tags") or [])
 
 
+def json_layout(text):
+    """How a JSON file was written, so that rewriting it keeps its layout: indent (None for one line, a number of
+    spaces, or a tab), non-ASCII characters kept or escaped, final newline."""
+    m = re.search(r"\n([ \t]+)\S", text)
+    indent = None if m is None else ("\t" if m.group(1).startswith("\t") else len(m.group(1)))
+    ascii_only = bool(re.search(r"\\u[0-9a-fA-F]{4}", text)) and all(ord(c) < 128 for c in text)
+    return {"indent": indent, "ensure_ascii": ascii_only, "newline": text.endswith("\n")}
+
+
+def dump_like(spec, layout):
+    text = json.dumps(spec, ensure_ascii=layout["ensure_ascii"], indent=layout["indent"])
+    return text + ("\n" if layout["newline"] else "")
+
+
 def _recheck_cli(paths):
     total = 0
     for p in paths:
@@ -877,8 +921,8 @@ def _recheck_cli(paths):
         total += len(rows)
         print("%s (skill %s): %s" % (p, spec.get("skill_version") or "version not stamped",
                                      "%d rule(s) to recheck" % len(rows) if rows else "every rule unchanged"))
-        for n, title, rule, state in rows:
-            print("  finding %d, %s: %s [%s]" % (n, title, rule, state))
+        for n, title, rule, state, fid in rows:
+            print("  finding %d%s, %s: %s [%s]" % (n, " (%s)" % fid if fid else "", title, rule, state))
     return total
 
 
@@ -901,7 +945,8 @@ if __name__ == "__main__":
               "       python build_audit_xlsx.py --recheck spec.json [spec.json ...]")
         sys.exit(1)
     with open(args[0], "r", encoding="utf-8") as f:
-        _spec = json.load(f)
+        _text = f.read()
+    _spec = json.loads(_text)
     try:
         build_workbook(_spec, args[1])
     except ValueError as e:
@@ -909,8 +954,8 @@ if __name__ == "__main__":
     print("OK -> %s  (now run recalc.py on this file)" % args[1])
     if stamp:
         n = stamp_spec(_spec)
-        with open(args[0], "w", encoding="utf-8") as f:
-            json.dump(_spec, f, ensure_ascii=False, indent=2)
+        with open(args[0], "w", encoding="utf-8") as f:   # same layout as the file read: only the stamp changes
+            f.write(dump_like(_spec, json_layout(_text)))
         print("Stamped %s: skill %s, %d rule(s) fingerprinted" % (args[0], _spec["skill_version"] or "(no VERSION file)", n))
     if csv_path:
         print("CSV -> %s  (%d tags, normalised columns)" % (csv_path, write_tags_csv(_spec, csv_path)))

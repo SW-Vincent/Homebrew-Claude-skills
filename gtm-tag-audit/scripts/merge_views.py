@@ -242,8 +242,12 @@ def compare_specs(old, new):
     """What changes between two specs of one audit: findings added, removed or whose verdict changed, and tag rows
     whose status changed or that appeared or went. A draft for the "what changes" line, to reword for the reader."""
     out = []
+    # a finding kept with its stable id (build_audit_xlsx.py --stamp) is the same finding even when reworded;
+    # the others are matched by their subject
+    ids = {f.get("id") for f in old.get("findings", []) if f.get("id")} & {f.get("id") for f in new.get("findings", []) if f.get("id")}
     def keyed(spec):
-        return {_finding_key(f.get("title"))[0].lower(): _finding_key(f.get("title")) for f in spec.get("findings", [])}
+        return {("id:" + f["id"]) if f.get("id") in ids else _finding_key(f.get("title"))[0].lower(): _finding_key(f.get("title"))
+                for f in spec.get("findings", [])}
     fo, fn = keyed(old), keyed(new)
     for k, (text, v) in fn.items():
         if k not in fo:
