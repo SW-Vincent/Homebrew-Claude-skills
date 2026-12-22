@@ -209,3 +209,10 @@ its folder name here.
 55. The view keeps the source file's fingerprint (`meta.source_sha256`, R18): two sources with the same
     fingerprint are the same container whatever version of the script read them (a re-audit compared a fresh
     extraction with a stored view and found differences that came from the script, 2026-12-21). Unit test.
+56. Each finding keeps a stable id (R16): `--stamp` gives one to each finding without (`f-` and six hex digits),
+    keeps those already there and refuses a duplicate; `compare_specs` follows a reworded finding by its id. Real
+    case (2026-12-21): findings added to stored audits renumbered the next ones, and the notes written elsewhere
+    had to be matched again by title. Unit test.
+57. `--stamp` rewrites spec.json in the layout it was read in (indent, escaped or kept accents, final newline), so
+    a stamp shows in a diff as the lines it adds only (R17; a re-audit of 24 stored audits rewrote every spec,
+    2026-12-21). Unit test.

@@ -1094,6 +1094,45 @@ class TestMergeViews(unittest.TestCase):
             proc = subprocess.run([sys.executable, script, "--recheck", path], capture_output=True, text=True)
             self.assertIn("every rule unchanged", proc.stdout)
 
+    def test_finding_ids_and_stamp_layout(self):
+        """R16: --stamp gives each finding a stable id, keeps the ids already there, refuses a duplicate; compare_specs
+        follows a reworded finding by its id. R17: --stamp rewrites spec.json in the layout it was read in."""
+        spec = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
+        stamped = copy.deepcopy(spec)
+        stamped["findings"][1]["id"] = "f-kept01"
+        build_audit_xlsx.stamp_spec(stamped)
+        ids = [f["id"] for f in stamped["findings"]]
+        self.assertEqual(ids[1], "f-kept01")
+        self.assertEqual(len(set(ids)), len(ids))
+        self.assertTrue(all(re.match(r"^f-[0-9a-f]{6}$", i) for i in ids if i != "f-kept01"))
+        again = copy.deepcopy(stamped)
+        again["findings"].insert(0, {"title": "1. To watch: a new finding", "text": "Added at the re-audit."})
+        build_audit_xlsx.stamp_spec(again)
+        self.assertEqual([f["id"] for f in again["findings"][1:]], ids)   # renumbered findings keep their ids
+        dup = copy.deepcopy(stamped)
+        dup["findings"][2]["id"] = "f-kept01"
+        with self.assertRaises(ValueError) as e:
+            build_audit_xlsx.validate_spec(dup, build_audit_xlsx.LABELS["en"])
+        self.assertIn("already the id of finding #2", str(e.exception))
+        reworded = copy.deepcopy(stamped)
+        reworded["findings"][1]["title"] = reworded["findings"][1]["title"] + " (reworded after the client's answer)"
+        self.assertEqual(merge_views.compare_specs(stamped, reworded), [])
+        script = os.path.join(ROOT, "scripts", "build_audit_xlsx.py")
+        for text in (json.dumps(spec, ensure_ascii=False, indent=1) + "\n", json.dumps(spec, indent=4),
+                     json.dumps(spec, ensure_ascii=False, indent="\t") + "\n", json.dumps(spec)):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = write(tmp, "spec.json", text)
+                proc = subprocess.run([sys.executable, script, path, os.path.join(tmp, "a.xlsx"), "--stamp"],
+                                      capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                out = read(path)
+                expected = json.loads(out)
+                layout = build_audit_xlsx.json_layout(text)
+                self.assertEqual(out, build_audit_xlsx.dump_like(expected, layout))
+                self.assertEqual(out.count("\n") - text.count("\n") > 0, layout["indent"] is not None)
+                self.assertEqual(out.endswith("\n"), text.endswith("\n"))
+                self.assertEqual("\\u" in out, "\\u" in text)
+
     def test_compare_specs_drafts_what_changes(self):
         """Issue #21: a delivered audit updated in place lists what changes (findings, verdicts, tag statuses)."""
         old = json.loads(read(os.path.join(ROOT, "references", "example_spec.json")))
