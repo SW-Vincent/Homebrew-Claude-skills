@@ -231,3 +231,21 @@ its folder name here.
 61. A tarteaucitron push that declares several services (`push('facebookpixel','googleads','gtag','tiktok')`) lists
     them all in the tag's Consent signal, not the first one only (R26, three runs of consent-services-and-blockers,
     2026-12-22). Unit test.
+62. A server template that only builds Meta's `user_data` object from the IP and the browser is not said to read
+    `user_data` (R21): a read is `getEventData('user_data...')` or an access to `.user_data`, not a field name
+    written for the vendor (4 runs, scenario server-template-api-versions, 2026-12-22). Unit test.
+63. A key the Shopify custom pixel pushes that nothing in the container reads is listed, and for `page_location`,
+    `page_title` and `page_referrer` the Check says the Google tags send the sandbox frame's value instead (R25,
+    4 runs of shopify-custom-pixel, 2026-12-22). Unit test.
+64. Leftovers (R8): a data layer variable on a `gtm.*` key is how GTM compiles its built-in variables and is not
+    listed; in an export, variables used only by unused triggers are listed as leftovers with them; listeners that
+    only paused tags use are noted (real pre-audits listed 13 and 6 of them by hand, 2026-12-17). Unit test.
+65. Script checks that missed their case (R11): a regex alternation between groups or bare (`(a)|(b)`, `a|b`) under
+    a plain-text comparison, said "always true" when negated; a Matomo trigger that requires `equals` X and a pattern
+    X does not meet; identical GTM tags; a `server_container_url` without protocol; a Consent Mode default set by a
+    CMP template's settings table counted with a `gtag('consent','default')` (each found on a real pre-audit,
+    2026-12-17). Unit test.
+66. `merge_views.py --compare` treats a verdict or a tag status in another language as the same, and says why the
+    findings cannot be matched when the two specs share no id (R22, 4 runs, 2026-12-22). Unit test.
+67. A `user_data` passed as a plain GA4 event parameter is not said to be hashed: observed in clear in the request
+    (`ep.user_data.email`, two live checks, 2026-12-22); section 3 of the server reference says so.

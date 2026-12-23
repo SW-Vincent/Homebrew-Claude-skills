@@ -515,6 +515,63 @@ class Extraction(unittest.TestCase):
         self.assertNotIn("m2", out[0])  # a URL variable may be an enabled built-in
         self.assertNotIn("m3", out[0])  # used through the JS variable m4
 
+    def test_lot_d_script_checks(self):
+        """R21 a template that only builds user_data is not reading it; R8 gtm.* keys, cascade; R11 alternation, MTM
+        equals against a pattern, identical GTM tags, endpoint without protocol, defaults set by a CMP template."""
+        import extract_container as ec
+        self.assertEqual(ec.template_reads("const b = {user_data: {client_ip_address: getEventData('ip_override')}};"
+                                           " b.user_data = {};"), ["ip_override"])
+        self.assertEqual(ec.template_reads("const e = getEventData('user_data.sha256_email_address');"), ["user_data"])
+        macros = [{"function": "__e"}, {"function": "__v", "vtp_name": "gtm.elementUrl"}, {"function": "__v", "vtp_name": "old"}]
+        out = ec.unused_client_variables(macros, [], [])
+        self.assertNotIn("gtm.elementUrl", out[0])
+        self.assertIn("old", out[0])
+        cv = {"tag": [{"tagId": "1", "type": "html", "firingTriggerId": ["10"], "parameter": []}],
+              "trigger": [{"triggerId": "10", "name": "used"},
+                          {"triggerId": "11", "name": "unused", "filter": [{"parameter": [{"key": "arg0", "value": "{{DLV a}}"}]}]}],
+              "variable": [{"variableId": "1", "name": "DLV a", "type": "v", "parameter": [{"key": "name", "value": "a"}]},
+                           {"variableId": "2", "name": "DLV b", "type": "v", "parameter": [{"key": "name", "value": "b"}]}]}
+        line = ec.unused_export_elements(cv, [])[0]
+        self.assertIn("variables referenced nowhere: DLV b", line)
+        self.assertIn("variables used only by unused triggers or unused variables: DLV a", line)
+        for s, hit in (("(Erreur 404)|(Error 404)", True), ("a|b", True), ("Accueil | Site", False)):
+            self.assertEqual(bool(ec.REGEX_LIKE_RE.search(s)), hit, s)
+        mtm = ec._mtm_checks([{"id": "1", "type": "Matomo", "status": "active", "fire": ["7"], "block": [], "sig": "x"}],
+                             {"7": {"type": "Click", "conds": [("ClickUrl", "Click URL", "equals", "javascript"),
+                                                               ("ClickUrl", "Click URL", "regexp", "^(http(s?):|www\\.)"),
+                                                               ("PageTitle", "Page title", "not_equals", "(Erreur 404)|(Error 404)")]}},
+                             [])
+        self.assertTrue([c for c in mtm if c.startswith("contradictory conditions") and "regexp" in c], mtm)
+        self.assertTrue([c for c in mtm if "negated condition is always true" in c], mtm)
+        row = {"type": "__gaawe", "status": "active", "params": {"eventName": "click"}, "firing": [{"if": ["x"]}], "blocking": []}
+        rows = [dict(row, id="5"), dict(row, id="6"), dict(row, id="7", params={"eventName": "other"})]
+        self.assertEqual(ec.identical_tag_checks(rows), ["identical tags (same type, settings, firing and blocking "
+                                                         "triggers): 5, 6, each event sent 2 times"])
+        gt = {"id": "9", "type": "__googtag", "params": {"tagId": "G-XXXXXXXXXX", "configSettingsTable":
+              [{"map": [{"key": "parameter", "value": "server_container_url"},
+                        {"key": "parameterValue", "value": "sgtm.example-shop.com"}]}]}}
+        self.assertTrue(ec.endpoint_protocol_checks([gt]) and "without https://" in ec.endpoint_protocol_checks([gt])[0])
+        gt2 = {"id": "9", "type": "__googtag", "params": {"server_container_url": "https://sgtm.example-shop.com"}}
+        self.assertEqual(ec.endpoint_protocol_checks([gt2]), [])
+        cmp_t = {"id": "3", "type": "__cvt_123", "status": "active", "params": {"defaultSettings":
+                 [{"analytics_storage": "denied", "ad_storage": "denied"}]}, "firing": [], "signals": {}}
+        html = {"id": "4", "type": "__html", "status": "active", "params": {}, "firing": [],
+                "signals": {"consent_api": ["Google Consent Mode: gtag consent default"]}}
+        self.assertTrue([c for c in ec.google_tag_checks([cmp_t, html]) if c.startswith("several Consent Mode defaults")])
+
+    def test_compare_specs_across_languages(self):
+        """R22: a verdict or status in another language is the same; no shared id and no match: a note says why."""
+        old = {"findings": [{"id": "f-1", "title": "1. To fix: tag 60 never fires"}, {"title": "2. To watch: leftovers"}],
+               "tags": [{"platform": "GTM", "id": "60", "status": "Active"}]}
+        new = {"findings": [{"id": "f-1", "title": "1. À corriger : la balise 60 ne part jamais"},
+                            {"title": "2. À surveiller : restes"}], "tags": [{"platform": "GTM", "id": "60", "status": "Actif"}]}
+        ch = merge_views.compare_specs(old, new)
+        self.assertFalse([c for c in ch if c["change"] in ("verdict changed", "tag status changed")], ch)
+        self.assertEqual({c["change"] for c in ch}, {"finding added", "finding removed"})
+        old2 = {"findings": [{"title": "1. To fix: tag 60 never fires"}]}
+        new2 = {"findings": [{"title": "1. À corriger : la balise 60 ne part jamais"}]}
+        self.assertEqual(merge_views.compare_specs(old2, new2)[0]["change"], "note")
+
     def test_key_read_by_get_purchase_event_and_tarteaucitron_services(self):
         """R23: a leftover variable whose key a custom HTML tag reads with dataLayer.get says so; R24: a Google Ads
         conversion on a purchase event with a neutral value key and no order ID is checked, not one on the start of the
@@ -1404,7 +1461,9 @@ class TestReadShopify(unittest.TestCase):
         # a custom pixel's code that loads the same ID is found too
         self.assertIn("custom pixel", [f["what"] for f in self.r.cross_check(
             self.page, [], None, ["fbq('init', '000000000000000');"]) if f.get("id") == "000000000000000"][0])
-        self.assertEqual(len(whats), 5)
+        self.assertEqual(len(whats), 6)
+        # R25: the pixel pushes page_location, which nothing reads: GA4 gets the sandbox frame's address
+        self.assertTrue([w for w in whats if w.startswith("the custom pixel pushes page_location") and "sandbox" in w])
         # family 3: the apps and the server-side pixel are sources besides the GTM pixel (scattered)
         scat = [f for f in found if "scattered" in f["what"]][0]
         self.assertEqual(scat["sources"], ["Shopify app Google & YouTube", "Shopify app Meta",
@@ -1466,7 +1525,13 @@ class TestReadShopify(unittest.TestCase):
                                 {"id": "m6", "type": "__j", "reads": "JS variable:shopName"},
                                 {"id": "m7", "type": "__v", "reads": "dataLayer:extra_key"},
                                 {"id": "m8", "type": "__v", "reads": "dataLayer:gtm.elementUrl"}]}
-        found = self.r.sandbox_read_checks({"gtm_in_page": []}, [px], client)
+        allf = self.r.sandbox_read_checks({"gtm_in_page": []}, [px], client)
+        found = [f for f in allf if "variable" in f]
+        # R25, the other way round: page_title pushed and read by nothing (sandbox title sent), client_id unread
+        self.assertIn("the custom pixel pushes page_title, but no Data Layer variable or tag of the container reads it: "
+                      "the Google tags send the sandbox frame's title instead of the page's", [f["what"] for f in allf])
+        self.assertIn("keys the custom pixel pushes that no Data Layer variable or tag reads: client_id",
+                      [f["what"] for f in allf])
         self.assertEqual([(f["variable"], f.get("key") or f.get("global")) for f in found],
                          [("m1", "clientId"), ("m3", "data.productVariant.product.vendor"), ("m4", "Shopify.currency.active")])
         self.assertEqual(found[0]["pushed_instead"], ["client_id"])
@@ -1474,11 +1539,14 @@ class TestReadShopify(unittest.TestCase):
         self.assertIn("page globals", found[2]["what"])
         # export form: the variable's name and its params
         export = {"tags": [], "variables": [{"name": "DL - client", "type": "v", "params": {"name": "clientId"}}]}
-        self.assertEqual(self.r.sandbox_read_checks({}, [px], export)[0]["variable"], "DL - client")
+        self.assertEqual([f for f in self.r.sandbox_read_checks({}, [px], export) if "variable" in f][0]["variable"],
+                         "DL - client")
         # the container is also in the page: page globals and keys exist, nothing to say
         self.assertEqual(self.r.sandbox_read_checks({"gtm_in_page": ["GTM-XXXXXXX"]}, [px], client), [])
-        # the scenario's pixel pushes every key its container reads: no finding
-        self.assertEqual(self.r.sandbox_read_checks(self.page, [self.pixel], self.view), [])
+        # the scenario's pixel pushes every key its container reads: no variable finding; only page_location, pushed and
+        # read by nothing (R25)
+        self.assertEqual([f.get("key") for f in self.r.sandbox_read_checks(self.page, [self.pixel], self.view)],
+                         ["page_location"])
 
     def test_consent_mode_mapping_from_the_pixel(self):
         code = ("gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', wait_for_update: 500 });\n"
