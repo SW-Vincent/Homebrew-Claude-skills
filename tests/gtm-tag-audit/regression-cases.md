@@ -216,3 +216,18 @@ its folder name here.
 57. `--stamp` rewrites spec.json in the layout it was read in (indent, escaped or kept accents, final newline), so
     a stamp shows in a diff as the lines it adds only (R17; a re-audit of 24 stored audits rewrote every spec,
     2026-12-21). Unit test.
+58. The summary order accepts a "to confirm" that would be "to fix" once confirmed before the "to watch" rows,
+    after the "to fix" rows, as `SKILL.md` step 7 says (R20): the script refused it, and 4 runs out of 6 followed
+    the script and made up for it with the highlight (scenarios consent-effects, consent-services-and-blockers,
+    csp-ticketing, 2026-12-22). Unit test.
+59. A leftover data layer variable whose key a custom HTML tag still reads with `dataLayer.get('key')` says so in
+    the Check (R23): six runs of the three server-side scenarios had to find out by reading tag 20 that the "unused"
+    variable's key was the consent list the tag relies on (2026-12-22). Unit test; scenarios `server-side-*`.
+60. A Google Ads conversion with a value and no order ID is checked when its firing event is a purchase one
+    (`purchase`, `checkout_completed`...), not only when the value's name says purchase (R24): a value read from
+    `ecommerce.value` on Shopify's `checkout_completed` went unchecked (scenarios shopify-custom-pixel and
+    csp-ticketing, 2026-12-22); a conversion fired on the start of the checkout stays out (a real pre-audit flagged
+    one, 2026-12-16). Unit test.
+61. A tarteaucitron push that declares several services (`push('facebookpixel','googleads','gtag','tiktok')`) lists
+    them all in the tag's Consent signal, not the first one only (R26, three runs of consent-services-and-blockers,
+    2026-12-22). Unit test.

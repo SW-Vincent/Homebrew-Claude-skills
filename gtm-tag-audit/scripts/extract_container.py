@@ -169,8 +169,8 @@ SIGNAL_PATTERNS = {
         ("TikTok consent API: ttq.%sConsent", r"ttq\.(hold|grant|revoke)Consent"),
         ("Pinterest consent API: pintrk setconsent", r"pintrk\(\s*" + Q + r"setconsent"),
         ("Microsoft Clarity consent API", r"clarity\(\s*" + Q + r"consent"),
-        ("tarteaucitron service loaded by the CMP itself: %s",
-         r"tarteaucitron\.job\b[^;]{0,60}?\.push\(\s*" + Q + r"(\w+)" + Q),
+        ("tarteaucitron service loaded by the CMP itself: %s",  # every service of push('a', 'b', ...), not the first only
+         r"tarteaucitron\.job\b[^;]{0,60}?\.push\(\s*(" + Q + r"\w+" + Q + r"(?:\s*,\s*" + Q + r"\w+" + Q + r")*)"),
         ("Matomo consent API: %s",
          Q + r"(requireConsent|requireCookieConsent|setConsentGiven|setCookieConsentGiven|rememberConsentGiven|"
              r"rememberCookieConsentGiven|forgetConsentGiven|forgetCookieConsentGiven)" + Q),
@@ -218,7 +218,10 @@ def scan_signals(text):
     for cat, items in SIGNAL_RE.items():
         for label, rx in items:
             for m in rx.finditer(text or ""):
-                value = label % m.group(1) if "%s" in label else label
+                g = m.group(1) if rx.groups else ""
+                if label.startswith("tarteaucitron service"):  # a list of quoted names: the names, comma-separated
+                    g = ", ".join(re.findall(r"\w+", re.sub(Q, " ", g)))
+                value = label % g if "%s" in label else label
                 if value not in found.setdefault(cat, []):
                     found[cat].append(value)
     return found
@@ -668,6 +671,10 @@ def _settings_table(v):
     return out
 
 
+PURCHASE_EVENT_RE = re.compile(r"\b(?:purchase|checkout_completed|order_completed|transaction|commande_validee|achat)\b", re.I)
+BEGIN_CHECKOUT_RE = re.compile(r"\b(?:begin_checkout|checkout_started|initiate_?checkout)\b", re.I)
+
+
 def google_tag_checks(rows):
     """What the GA4 and Google Ads tags prove from their own settings (families 3 and 6): a page view sent twice, debug
     mode left on, a purchase or a valued conversion that cannot be deduplicated, several Consent Mode defaults."""
@@ -705,8 +712,12 @@ def google_tag_checks(rows):
         if typ(r) == "gaawe" and "value" in table(r) and "currency" not in table(r) \
                 and str(p.get("sendEcommerceData")).lower() != "true" and not p.get("eventSettingsVariable"):
             out.append("GA4 event %s sends a value without currency: Google needs the currency to count the value" % r["id"])
+        # a purchase conversion: the value names a purchase, or the firing event is a purchase one (the value may come
+        # from a neutral key such as ecommerce.value); a conversion that fires on the start of the checkout is left out
+        # (Shopify's data.checkout serves the start of the checkout as well as the purchase)
         if typ(r) == "awct" and p.get("conversionValue") not in (None, "", "0") and not p.get("orderId") \
-                and re.search(r"purchase|order|transaction|revenue|checkout|commande|achat", str(p.get("conversionValue")), re.I):
+                and (re.search(r"purchase|order|transaction|revenue|checkout|commande|achat", str(p.get("conversionValue")), re.I)
+                     or PURCHASE_EVENT_RE.search(fires(r))) and not BEGIN_CHECKOUT_RE.search(fires(r)):
             out.append("Google Ads conversion %s reads a purchase value but has no order ID: repeated conversions "
                        "are not deduplicated" % r["id"])
     defaults = [r["id"] for r in active if any("consent default" in x for x in
@@ -1036,6 +1047,25 @@ BUILT_IN_LIKE = ("__e", "__u", "__f", "__aev", "__ctv", "__dbg", "__cid", "__hid
                  "__vis", "__tl", "__ytl", "__jel", "__lcl", "__cl", "__fsl", "__hl", "__gas_default")
 
 
+GET_KEY_RE = re.compile(r"\.get\(\s*" + Q + r"([\w.\-]+)" + Q + r"\s*\)")
+
+
+def keys_read_by_get(texts):
+    """{data layer key: [tag ids]} for the keys that a tag's code reads itself, with dataLayer.get('key') (directly or
+    through google_tag_manager[...].dataLayer): a data layer variable on that key is then not a leftover in effect."""
+    out = {}
+    for tid, txt in texts:
+        for m in GET_KEY_RE.finditer(txt or ""):
+            ids = out.setdefault(m.group(1), [])
+            if str(tid) not in ids:
+                ids.append(str(tid))
+    return out
+
+
+def _read_by_get_note(key, read):
+    return " (its key %s is still read by dataLayer.get in tag(s) %s)" % (key, ", ".join(read[key])) if key in read else ""
+
+
 def unused_client_variables(macros, tags, preds):
     """Variables (macros) that no tag, condition or used variable refers to: leftovers (an old cookie, a Universal
     Analytics setting), to watch. Types that GTM's built-in variables use (page URL, referrer, event, click and form
@@ -1064,8 +1094,12 @@ def unused_client_variables(macros, tags, preds):
     unused = [j for j, m in enumerate(macros) if j not in used and m.get("function") not in BUILT_IN_LIKE]
     if not unused:
         return []
+    read = keys_read_by_get([(tg.get("tag_id", n), json.dumps(tg, ensure_ascii=False)) for n, tg in enumerate(tags)
+                             if isinstance(tg, dict)])
     return ["variables no tag, condition or other variable uses (leftovers, to watch): %s" % "; ".join(
-        "m%d %s" % (j, _gtm_macro_desc(macros[j], macros)) for j in unused)]
+        "m%d %s%s" % (j, _gtm_macro_desc(macros[j], macros),
+                      _read_by_get_note(macros[j].get("vtp_name"), read) if macros[j].get("function") == "__v" else "")
+        for j in unused)]
 
 
 def gtm_client(text, include_infra):
@@ -1636,7 +1670,11 @@ def unused_export_elements(cv, transformations):
     texts.update({("variable", v.get("variableId")): leaves(v.get("parameter")) for v in variables})
     texts.update({("transformation", x.get("transformationId")): leaves(x) for x in cv.get("transformation", []) or []})
     texts.update({("client", x.get("clientId")): leaves(x) for x in cv.get("client", []) or []})
-    uv = [v.get("name") for v in variables
+    read = keys_read_by_get([(k[1], txt) for k, txt in texts.items() if k[0] == "tag"])
+    def dl_key(v):
+        return next((str(p.get("value")) for p in v.get("parameter", []) or [] if p.get("key") == "name"), None) \
+            if v.get("type") == "v" else None
+    uv = [v.get("name") + _read_by_get_note(dl_key(v), read) for v in variables
           if not any("{{%s}}" % v.get("name") in txt for key, txt in texts.items() if key != ("variable", v.get("variableId")))]
     if uv:
         out.append("variables referenced nowhere: " + ", ".join(uv))

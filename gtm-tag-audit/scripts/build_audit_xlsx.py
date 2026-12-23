@@ -443,9 +443,18 @@ def validate_spec(spec, L):
                           % (n, e["verdict"], scale, observed))
         else:
             ranks.append(([s.lower() for s in scale].index(base), n))
-    if [r for r, _ in ranks] != sorted(r for r, _ in ranks):
-        errors.append("summary_findings: rows must follow the order of the scale %s (now: %s)"
-                      % (scale, ", ".join(scale[r] for r, _ in ranks)))
+    # SKILL.md step 7 ("Families combine"): a "to confirm" whose check would make it "to fix" comes before "to watch".
+    # Such a row (a "to confirm" followed by a "to fix", "to decide" or "to watch" row) ranks just after the rows above it.
+    eff = []
+    for i, (r, n) in enumerate(ranks):
+        if len(scale) >= 4 and r == 3 and any(r2 <= 2 for r2, _ in ranks[i + 1:]):
+            r = max([0] + [r0 for r0, _ in ranks[:i] if r0 <= 1]) + 0.5
+        eff.append(r)
+    if eff != sorted(eff):
+        errors.append("summary_findings: rows must follow the order of the scale %s (now: %s); only a \"%s\" that "
+                      "would be \"%s\" once confirmed may come before \"%s\", after the \"%s\" rows"
+                      % (scale, ", ".join(scale[r] for r, _ in ranks), scale[3] if len(scale) >= 4 else "",
+                         scale[0], scale[2] if len(scale) >= 4 else "", scale[0]))
     for n, k in enumerate(spec.get("kpis", []), start=1):
         if not k.get("label"):
             errors.append("kpis #%d: 'label' is required" % n)
