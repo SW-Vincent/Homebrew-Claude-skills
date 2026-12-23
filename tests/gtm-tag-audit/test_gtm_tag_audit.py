@@ -515,6 +515,32 @@ class Extraction(unittest.TestCase):
         self.assertNotIn("m2", out[0])  # a URL variable may be an enabled built-in
         self.assertNotIn("m3", out[0])  # used through the JS variable m4
 
+    def test_key_read_by_get_purchase_event_and_tarteaucitron_services(self):
+        """R23: a leftover variable whose key a custom HTML tag reads with dataLayer.get says so; R24: a Google Ads
+        conversion on a purchase event with a neutral value key and no order ID is checked, not one on the start of the
+        checkout; R26: every service of a tarteaucitron push is listed."""
+        import extract_container as ec
+        macros = [{"function": "__e"}, {"function": "__v", "vtp_name": "vendorsConsent"}, {"function": "__v", "vtp_name": "old"}]
+        tags_raw = [{"function": "__html", "tag_id": 20,
+                     "vtp_html": "<script>var v=google_tag_manager['GTM-X'].dataLayer.get('vendorsConsent');</script>"}]
+        out = ec.unused_client_variables(macros, tags_raw, [])
+        self.assertIn("m1 dataLayer:vendorsConsent (its key vendorsConsent is still read by dataLayer.get in tag(s) 20)", out[0])
+        self.assertNotIn("old (its key", out[0])
+        cv = {"tag": [{"tagId": "7", "type": "html", "parameter": [{"key": "html", "value": "<script>dataLayer.get(\"k\")</script>"}]}],
+              "trigger": [], "variable": [{"variableId": "1", "name": "DLV k", "type": "v", "parameter": [{"key": "name", "value": "k"}]}]}
+        self.assertIn("DLV k (its key k is still read by dataLayer.get in tag(s) 7)", ec.unused_export_elements(cv, [])[0])
+        rows = [{"id": "20", "type": "__awct", "params": {"conversionValue": "{{DLV:ecommerce.value}}"},
+                 "firing": [{"if": ["{{event}} = checkout_completed"], "unless": []}]},
+                {"id": "21", "type": "__awct", "params": {"conversionValue": "{{DLV:checkout.totalPrice}}"},
+                 "firing": [{"if": ["{{event}} = checkout_started"], "unless": []}]},
+                {"id": "22", "type": "__awct", "params": {"conversionValue": "{{DLV:ecommerce.value}}", "orderId": "{{DLV:id}}"},
+                 "firing": [{"if": ["{{event}} = purchase"], "unless": []}]}]
+        out = [c for c in ec.google_tag_checks(rows) if "order ID" in c]
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("conversion 20", out[0])
+        found = ec.scan_signals("(tarteaucitron.job = tarteaucitron.job || []).push('facebookpixel', 'gtag');")
+        self.assertIn("tarteaucitron service loaded by the CMP itself: facebookpixel, gtag", found["consent_api"])
+
     def test_unset_page_element_in_condition_is_noted(self):
         js = """var data = {"resource": {"version":"1","macros":[{"function":"__e"},{"function":"__d","vtp_elementSelector":"#email","vtp_attributeName":"value","vtp_selectorType":"CSS"}],
 "tags":[{"function":"__awct","tag_id":5}],
@@ -1751,6 +1777,22 @@ class TestScriptFixes(unittest.TestCase):
             e["verdict"] = v
         build_audit_xlsx.build_workbook(other, self.out)
         self.assertTrue(f["title"])
+
+    def test_would_be_fix_confirm_may_come_before_watch(self):
+        """R20: SKILL.md step 7 puts a "to confirm" that would be "to fix" before "to watch"; the script accepts it,
+        after the "to fix" rows only."""
+        base = copy.deepcopy(self.spec)
+        for order in (["to fix", "to confirm*", "to decide", "to watch", "to confirm"],
+                      ["to fix", "to decide", "to confirm", "to watch"], ["to confirm", "to watch", "to confirm"]):
+            spec = copy.deepcopy(base)
+            spec["summary_findings"] = [{"finding": str(i), "verdict": v, "ref": 1} for i, v in enumerate(order)]
+            build_audit_xlsx.build_workbook(spec, self.out)
+        for order in (["to confirm", "to fix"], ["to watch", "to confirm", "to watch"], ["to decide", "to confirm", "to fix"]):
+            spec = copy.deepcopy(base)
+            spec["summary_findings"] = [{"finding": str(i), "verdict": v, "ref": 1} for i, v in enumerate(order)]
+            with self.assertRaises(ValueError) as ctx:
+                build_audit_xlsx.build_workbook(spec, self.out)
+            self.assertIn("order of the scale", str(ctx.exception))
 
     def test_consent_key_parts_not_inside_other_words(self):
         import extract_container as ec
