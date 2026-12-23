@@ -187,7 +187,7 @@ One finding for all the versions of a container, unless one of them is "to fix".
 | Google Ads, conversion tag (`awct`) | `enableEnhancedConversion` = true, a user-data variable in the tag | enhanced conversions for web |
 | Google Ads, `awud` tag | "User-provided data event" | enhanced conversions for leads; carries a user-data variable |
 | Google, user-data variable (`awec`) | `mode` (MANUAL, AUTO, CODE) and the mapped fields (`email`, `phoneNumber`, name, address) | the script renders it as `user-provided data (mode=..., email=...)` with the source of each field |
-| GA4 event or Google tag | a `user_data` parameter | user-provided data sent with the event; if the tag is routed to a server endpoint, it goes to the server |
+| GA4 event or Google tag | a `user_data` parameter | user-provided data sent with the event; if the tag is routed to a server endpoint, it goes to the server. Passed as a plain parameter of a GA4 event tag, it was observed in clear in the request (`ep.user_data.email`, two live checks, 2026-12-22): its form on the network is to observe, not to assume hashed |
 | Custom HTML | `gtag('set','user_data', ...)`, `enhanced_conversion_data`, `allow_enhanced_conversions` | hand-written |
 | Meta | `fbq('init', id, {em: ..., ph: ...})`, template setting "advanced matching" = true | advanced matching |
 | Microsoft UET | template setting "enhanced conversion" = true, `uetq.push('set', {pid: {...}})` | enhanced conversions |
@@ -201,8 +201,10 @@ or browser to server endpoint). Points of attention:
   before the form is validated: flag it;
 - **AUTO** mode lets Google's code look for the data in the page: say so, the advertiser does not
   control what is picked up;
-- hashing: Google's own tags hash the data before sending; a hand-written pixel sends what it is
-  given. Email or phone passed in clear to an advertising vendor in custom code stays the anomaly
+- hashing: Google's tags hash the data they handle as user-provided data (the user-provided data
+  variable, `gtag('set','user_data', ...)`) before sending; a `user_data` passed as a plain event
+  parameter is not covered by that (observed in clear, see the table), and a hand-written pixel sends
+  what it is given. Write "hashed" only from the request seen (a 64-hex value) or from that setting. Email or phone passed in clear to an advertising vendor in custom code stays the anomaly
   described in SKILL.md, Step 3;
 - consent: for Google, sending user data to advertising depends on the `ad_user_data` signal of
   Consent Mode. Check that the container or the CMP sets it (SKILL.md, Step 6, family 2), and say it is not visible when
@@ -225,7 +227,7 @@ form), write one line per step, and say at each step whether it was **read** (co
 | 2. The web container | how it is read: user-provided data variable (`awec`: mode, field), event parameter or user property (variable DOM, dataLayer, JavaScript), custom code | view: `User data` lines, `event_parameters` |
 | 3. The hit | where it goes (vendor, or server endpoint) and in which form (a GA4 user property travels as `up.<name>`, an event parameter as `ep.<name>`) | view `server_side`; the request in a live check |
 | 4. The server | the client that receives it, the transformations that remove it for some tags (`Transfo.` lines), the tags that read it and through which variable (a `Check` names a tag that reads a key removed for it) | server export (`references/gtm.md` section 3); server preview |
-| 5. The vendors | what each server tag sends, hashed or not (Google's own tags hash; a vendor template does what its code says) | template code; vendor interface |
+| 5. The vendors | what each server tag sends, hashed or not (a vendor template does what its code says; a Google server tag hashes what it receives as user-provided data) | template code; vendor interface; server preview |
 
 Steps 4 and 5 are server to server: never visible from the browser, so "read" unless a server preview
 was seen. A step that cannot be read or observed is written as such, with what would settle it, rather

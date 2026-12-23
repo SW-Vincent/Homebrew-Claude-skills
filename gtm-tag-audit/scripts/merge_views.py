@@ -238,6 +238,26 @@ def _finding_key(title):
     return re.sub(r"\s+", " ", (rest if sep and len(head) < 40 else t)).strip(), (head.strip() if sep and len(head) < 40 else "")
 
 
+def _labels():
+    try:
+        sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+        from build_audit_xlsx import LABELS
+        return LABELS
+    except Exception:  # openpyxl missing: compare the words as written
+        return {}
+
+
+def _norm(value, field):
+    """A verdict or a tag status as its place in the scale or vocabulary, whatever the language ("à corriger (observé)"
+    and "to fix" are the same verdict); the text itself when it is in no list."""
+    v = re.sub(r"\s*\((?:observed|observé)\)|\*", "", str(value or "")).strip().lower()
+    for lang in _labels().values():
+        vals = [x.lower() for x in lang.get(field, [])]
+        if v in vals:
+            return "%s#%d" % (field, vals.index(v))
+    return v
+
+
 def compare_specs(old, new):
     """What changes between two specs of one audit: findings added, removed or whose verdict changed, and tag rows
     whose status changed or that appeared or went. A draft for the "what changes" line, to reword for the reader."""
@@ -252,7 +272,8 @@ def compare_specs(old, new):
     for k, (text, v) in fn.items():
         if k not in fo:
             out.append({"change": "finding added", "finding": text, "verdict": v})
-        elif fo[k][1].lower() != v.lower():
+        elif _norm(fo[k][1], "verdicts") != _norm(v, "verdicts") or \
+                ("*" in fo[k][1]) != ("*" in v) or bool(re.search(r"observ", fo[k][1], re.I)) != bool(re.search(r"observ", v, re.I)):
             out.append({"change": "verdict changed", "finding": text, "from": fo[k][1], "to": v})
     out += [{"change": "finding removed", "finding": text, "verdict": v} for k, (text, v) in fo.items() if k not in fn]
     to = {(t.get("platform"), str(t.get("id"))): t for t in old.get("tags", [])}
@@ -260,9 +281,17 @@ def compare_specs(old, new):
     for k, t in tn.items():
         if k not in to:
             out.append({"change": "tag added", "tag": "%s %s" % k})
-        elif to[k].get("status") != t.get("status"):
+        elif _norm(to[k].get("status"), "statuses") != _norm(t.get("status"), "statuses"):
             out.append({"change": "tag status changed", "tag": "%s %s" % k, "from": to[k].get("status"), "to": t.get("status")})
     out += [{"change": "tag removed", "tag": "%s %s" % k} for k in to if k not in tn]
+    # two languages and no shared id: titles cannot match, every finding shows as removed and added
+    lang = {s.get("language") or s.get("lang") for s in (old, new)}
+    words = [{_finding_key(f.get("title"))[1].lower() for f in s.get("findings", [])} for s in (old, new)]
+    unmatched = any(c["change"] in ("finding added", "finding removed") for c in out)
+    if unmatched and not ids and (len(lang - {None}) > 1 or not (words[0] & words[1])):
+        out.insert(0, {"change": "note", "text": "the two specs share no finding id and their verdict words differ "
+                       "(another language?): findings cannot be matched by title; stamp the first spec "
+                       "(build_audit_xlsx.py --stamp) and keep its ids in the second"})
     return out
 
 

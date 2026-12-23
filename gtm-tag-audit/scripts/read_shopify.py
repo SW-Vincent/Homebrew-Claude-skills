@@ -385,7 +385,32 @@ def sandbox_read_checks(page, pixels, view):
             found.append({"what": "JavaScript variable %s reads the global %s, which the custom pixel never creates: "
                                   "always undefined in the sandbox%s" % (label, path, hint),
                           "variable": label, "global": path})
+    # the other way round: a key the pixel pushes that no Data Layer variable or tag reads. For page_location,
+    # page_title and page_referrer this means GA4 records the sandbox frame instead of the page.
+    read_roots = set()
+    for v in view.get("variables", []):
+        if str(v.get("type")).lstrip("_") == "v":
+            reads = v.get("reads") or ""
+            key = reads.split(":", 1)[1] if reads.startswith("dataLayer:") else (v.get("params") or {}).get("name")
+            if key:
+                read_roots.add(re.split(r"[.\[]", key)[0])
+    ecommerce_read = re.search(r"sendEcommerceData[^,}]*true|useEcommerceDataSetting", tag_text, re.I)
+    unread = [k for k in sorted(pushed) if not (k in read_roots or k == "event" or k.startswith("gtm")
+                                                 or (k == "ecommerce" and ecommerce_read)
+                                                 or re.search(r"\b%s\b" % re.escape(k), tag_text))]
+    for k in unread:
+        if k in PAGE_KEYS:
+            found.append({"what": "the custom pixel pushes %s, but no Data Layer variable or tag of the container reads "
+                                  "it: the Google tags send the sandbox frame's %s instead of the page's"
+                                  % (k, PAGE_KEYS[k]), "key": k})
+    rest = [k for k in unread if k not in PAGE_KEYS]
+    if rest:
+        found.append({"what": "keys the custom pixel pushes that no Data Layer variable or tag reads: %s" % ", ".join(rest),
+                      "keys": rest})
     return found
+
+
+PAGE_KEYS = {"page_location": "address", "page_title": "title", "page_referrer": "referrer"}
 
 
 def consent_map_checks(pixels):

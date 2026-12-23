@@ -187,7 +187,8 @@ MATCHING_KEY_RE = re.compile(r"advanced.?matching|edvanced.?matching|enhanced.?c
 # A value that looks like a regular expression (".*", "^...", "...$", "\\d", "(a|b)") under an operator that
 # compares plain text: GTM compares it literally, so the condition (almost) never matches. Typical case: the
 # "Use regex matching" box left unchecked on a custom event trigger whose event name is ".*".
-REGEX_LIKE_RE = re.compile(r"\.\*|\.\+|^\^|[^\\]\$$|\\[dwsb.]|\([^)]*\|[^)]*\)")
+# alternation: inside a group, between groups "(a)|(b)", or bare "a|b" (no spaces: a title separator " | " is text)
+REGEX_LIKE_RE = re.compile(r"\.\*|\.\+|^\^|[^\\]\$$|\\[dwsb.]|\([^)]*\|[^)]*\)|\)\|\(|[\w)\]]\|[\w(\[]")
 PLAIN_OPS = {"_eq", "_cn", "_sw", "_ew", "EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH"}
 
 
@@ -675,6 +676,39 @@ PURCHASE_EVENT_RE = re.compile(r"\b(?:purchase|checkout_completed|order_complete
 BEGIN_CHECKOUT_RE = re.compile(r"\b(?:begin_checkout|checkout_started|initiate_?checkout)\b", re.I)
 
 
+def identical_tag_checks(rows):
+    """GTM tags with the same type, settings and firing and blocking rules (the tag ID aside): each event sent as many
+    times (SKILL.md family 6, "identical tags fired by the same trigger")."""
+    seen = {}
+    for r in rows:
+        if r.get("infrastructure") or not str(r.get("status") or "active").startswith("active"):
+            continue
+        k = json.dumps([r.get("type"), r.get("params"), r.get("firing"), r.get("blocking")], sort_keys=True,
+                       ensure_ascii=False)
+        seen.setdefault(k, []).append(str(r.get("id")))
+    return ["identical tags (same type, settings, firing and blocking triggers): %s, each event sent %d times"
+            % (", ".join(ids), len(ids)) for ids in seen.values() if len(ids) > 1]
+
+
+def endpoint_protocol_checks(rows):
+    """A server_container_url or transport_url written without https://: the hits may not reach the server (the
+    library can read it as a path of the page's own host); the live check settles it (host of the /g/collect requests)."""
+    out = []
+    for r in rows:
+        p = r.get("params") or {}
+        vals = [(k, p.get(k)) for k in ("server_container_url", "transportUrl", "transport_url")]
+        tbl = {}
+        for key in ("configSettingsTable", "eventSettingsTable", "fieldsToSet"):
+            tbl.update(_settings_table(p.get(key)))
+        vals += [(k, tbl.get(k)) for k in ("server_container_url", "transport_url")]
+        for k, v in vals:
+            v = str(v or "").strip()
+            if v and "{{" not in v and not re.match(r"(?i)https?://|//", v):
+                out.append("%s written without https:// in tag %s (%s): where the hits go is to verify (host of the "
+                           "/g/collect requests in a live check)" % (k, r.get("id"), v))
+    return sorted(set(out))
+
+
 def google_tag_checks(rows):
     """What the GA4 and Google Ads tags prove from their own settings (families 3 and 6): a page view sent twice, debug
     mode left on, a purchase or a valued conversion that cannot be deduplicated, several Consent Mode defaults."""
@@ -720,8 +754,17 @@ def google_tag_checks(rows):
                      or PURCHASE_EVENT_RE.search(fires(r))) and not BEGIN_CHECKOUT_RE.search(fires(r)):
             out.append("Google Ads conversion %s reads a purchase value but has no order ID: repeated conversions "
                        "are not deduplicated" % r["id"])
+    def template_default(r):
+        # a CMP template from the gallery sets its defaults from a settings table (defaultSettings and the like)
+        # whose rows name the consent types: no gtag call in its parameters for the signal to see
+        if not typ(r).startswith("cvt"):
+            return False
+        return any(re.search(r"default", str(k), re.I) and re.search(r"ad_storage|analytics_storage|ad_user_data",
+                                                                       json.dumps(v, ensure_ascii=False))
+                   for k, v in (r.get("params") or {}).items())
     defaults = [r["id"] for r in active if any("consent default" in x for x in
-                                                ((r.get("signals") or {}).get("consent_api") or []))]
+                                                ((r.get("signals") or {}).get("consent_api") or []))
+                or template_default(r)]
     if len(defaults) > 1:
         out.append("several Consent Mode defaults in the container (tags %s): the consent state is shared by the page, "
                    "so which one applies depends on their order and regions; check the first hits' gcs" % ", ".join(defaults))
@@ -1091,7 +1134,9 @@ def unused_client_variables(macros, tags, preds):
             for k in more - used:
                 used.add(k)
                 todo.append(k)
-    unused = [j for j, m in enumerate(macros) if j not in used and m.get("function") not in BUILT_IN_LIKE]
+    # a data layer variable on a gtm.* key is how GTM compiles its built-in click, form and history variables
+    unused = [j for j, m in enumerate(macros) if j not in used and m.get("function") not in BUILT_IN_LIKE
+              and not (m.get("function") == "__v" and str(m.get("vtp_name", "")).startswith("gtm."))]
     if not unused:
         return []
     read = keys_read_by_get([(tg.get("tag_id", n), json.dumps(tg, ensure_ascii=False)) for n, tg in enumerate(tags)
@@ -1259,6 +1304,19 @@ def gtm_client(text, include_infra):
     if unused:
         notes.append("Listeners and trigger groups that no tag uses (leftovers): %s."
                      % "; ".join("%s %s" % ("trigger group" if u in groups else listeners[u], u) for u in unused))
+    # listeners that only paused tags use: leftovers with those tags (they still run on every page)
+    by_status = {u: set() for u in listeners if u in referenced}
+    for row in out_tags:
+        if row.get("infrastructure"):
+            continue
+        txt = json.dumps([row.get("firing"), row.get("blocking")], ensure_ascii=False)
+        for u in by_status:
+            if re.search(r"listener \S+ %s\b" % re.escape(u), txt):
+                by_status[u].add(row.get("status"))
+    only_paused = [u for u, st in sorted(by_status.items()) if st == {"paused"}]
+    if only_paused:
+        notes.append("Listeners that only paused tags use (leftovers with those tags, they still run on every page): %s."
+                     % "; ".join("%s %s" % (listeners[u], u) for u in only_paused))
     if groups:
         notes.append("Trigger groups are resolved in the conditions as [trigger group ID: all of (member) + "
                      "(member)]: check whether one member is the CMP's consent event (Step 5).")
@@ -1274,7 +1332,7 @@ def gtm_client(text, include_infra):
                           "; blocks tags " + ", ".join(sorted(u["blocks"])) if u["blocks"] else "")
               for k, u in sorted(suspect.items())]
     checks += conversion_rule_checks(settings)
-    checks += google_tag_checks(out_tags)
+    checks += google_tag_checks(out_tags) + identical_tag_checks(out_tags) + endpoint_protocol_checks(out_tags)
     checks += blocker_checks(out_tags) + consent_vendor_checks(out_tags) + test_host_checks(out_tags)
     checks += trigger_group_consent_checks(out_tags)
     ph_checks, ph_notes = placeholder_checks(out_tags)
@@ -1513,7 +1571,7 @@ def server_template_info(cv):
             hosts.append("any address (permission send_http: any)")
         cookies = sorted(cookies)
         info = {"template": ct.get("name"), "apis": sorted(apis), "hosts": hosts, "cookies": cookies,
-                "reads": [k for k in ("ip_override", "user_agent", "user_data") if k in code]}
+                "reads": template_reads(code)}
         types = ["cvt_%s_%s" % (cid, ct.get("templateId")), "cvt_%s" % ct.get("templateId")]
         gid = (ct.get("galleryReference") or {}).get("galleryTemplateId")
         if gid:
@@ -1654,6 +1712,18 @@ def server_tag_signals(row, typ, info):
         add_signal(row, "user_data", "its template reads %s (sent to the vendor if the tag maps it)" % ", ".join(sent))
 
 
+def template_reads(code, keys=("ip_override", "user_agent", "user_data")):
+    """Event data keys a server template reads (getEventData('user_data...'), eventData.user_data, ['user_data']):
+    a key only written as the name of a field it builds ({user_data: {...}} for the vendor) is not read."""
+    bare = re.sub(r"/\*.*?\*/|(?<![:'\"\w])//[^\n]*", "", code or "", flags=re.S)
+    out = []
+    for k in keys:
+        if re.search(r"getEventData\(\s*" + Q + re.escape(k) + r"\b|\.%s\b(?!\s*(?::|=(?!=)))|\[\s*%s%s%s\s*\](?!\s*=(?!=))" % (
+                re.escape(k), Q, re.escape(k), Q), bare):
+            out.append(k)
+    return out
+
+
 def unused_export_elements(cv, transformations):
     """Triggers, variables and templates of an export that nothing uses (leftovers)."""
     tags, trigs, variables = cv.get("tag", []) or [], cv.get("trigger", []) or [], cv.get("variable", []) or []
@@ -1678,6 +1748,21 @@ def unused_export_elements(cv, transformations):
           if not any("{{%s}}" % v.get("name") in txt for key, txt in texts.items() if key != ("variable", v.get("variableId")))]
     if uv:
         out.append("variables referenced nowhere: " + ", ".join(uv))
+    # in cascade: variables referenced only by unused triggers or by such variables (leftovers with them)
+    unused_trig = {str(tr.get("triggerId")) for tr in trigs if str(tr.get("triggerId")) not in used_trig}
+    live = {k: txt for k, txt in texts.items() if not (k[0] == "trigger" and str(k[1]) in unused_trig) and k[0] != "variable"}
+    reached, todo = set(), [txt for txt in live.values()]
+    vtext = {v.get("name"): texts[("variable", v.get("variableId"))] for v in variables}
+    while todo:
+        txt = todo.pop()
+        for name, vt in vtext.items():
+            if name not in reached and "{{%s}}" % name in txt:
+                reached.add(name)
+                todo.append(vt)
+    bare = [x.split(" (its key")[0] for x in uv]
+    cascade = [v.get("name") for v in variables if v.get("name") not in reached and v.get("name") not in bare]
+    if cascade:
+        out.append("variables used only by unused triggers or unused variables: " + ", ".join(cascade))
     cid = str(cv.get("containerId", ""))
     used_types = {x.get("type") for x in tags + variables + (cv.get("client", []) or [])}
     utp = []
@@ -1870,7 +1955,7 @@ def gtm_export(d, include_infra):
     transformations, tf_notes = server_transformations(cv, tags)
     checks += transformation_checks(cv, transformations, variables)
     checks += unused_export_elements(cv, transformations)
-    checks += google_tag_checks(tags)
+    checks += google_tag_checks(tags) + identical_tag_checks(tags) + endpoint_protocol_checks(tags)
     checks += blocker_checks(tags) + consent_vendor_checks(tags) + test_host_checks(tags)
     checks += trigger_group_consent_checks(tags, {str(k): trig_view(k) for k in trig})
     ph_checks, ph_notes = placeholder_checks(tags)
@@ -2094,8 +2179,9 @@ def _mtm_checks(tags, triggers, variables, consent_note_tags=None):
             neg = base.startswith("not_")
             base = base[4:] if neg else base
             if base in MTM_PLAIN_OPS and isinstance(exp, str) and REGEX_LIKE_RE.search(exp):
-                out.append("regex pattern under a plain-text comparison, never matches as intended: trigger %s (%s): "
-                           "%s %s %s%s" % (tid, tr["type"], desc, comp, exp,
+                out.append("regex pattern under a plain-text comparison, %s: trigger %s (%s): "
+                           "%s %s %s%s" % ("so the negated condition is always true" if neg else "never matches as intended",
+                                           tid, tr["type"], desc, comp, exp,
                                            "; used by tags " + ", ".join(used_trig[tid]) if tid in used_trig else ""))
             in_path = re.match(r"PagePath\b", str(desc)) and isinstance(exp, str) and (
                 (base in MTM_PLAIN_OPS and re.search(r"[?=&]", exp)) or
@@ -2111,6 +2197,21 @@ def _mtm_checks(tags, triggers, variables, consent_note_tags=None):
             if len(vals) > 1:
                 out.append("contradictory conditions, the trigger can never be met: trigger %s: %s equals %s at once"
                            % (tid, [d for k, d, c, e in conds if k == key][0], " and ".join(sorted(vals))))
+        for key, desc, comp, exp in conds:  # equals X, and a pattern on the same variable that X does not meet
+            if key not in eq or len(eq[key]) != 1 or not isinstance(exp, str):
+                continue
+            val = next(iter(eq[key]))
+            ci = comp in ("regexp_ignore_case",) or comp in ("contains", "starts_with", "ends_with")
+            v, e = (val.lower(), exp.lower()) if ci else (val, exp)
+            try:
+                ok = {"contains": lambda: e in v, "starts_with": lambda: v.startswith(e), "ends_with": lambda: v.endswith(e),
+                      "regexp": lambda: re.search(exp, val, re.I) is not None,  # equals may be case-insensitive
+                      "regexp_ignore_case": lambda: re.search(exp, val, re.I) is not None}.get(comp, lambda: True)()
+            except re.error:
+                ok = True
+            if not ok:
+                out.append("contradictory conditions, the trigger can never be met: trigger %s: %s equals %s and %s %s"
+                           % (tid, desc, val, comp, exp))
         for key, desc, comp, exp in conds:
             if comp in ("not_equals", "not_equals_exactly") and key in eq and \
                     (str(exp).lower() if comp == "not_equals" else str(exp)) in eq[key]:
